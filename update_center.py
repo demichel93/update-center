@@ -171,6 +171,13 @@ def ssh_argv(host):
             "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}"]
 
 
+SELF_SCRIPT = "/var/lib/update-center/self-update.sh"
+
+
+def is_self(host):
+    return bool(HOSTS[host].get("self"))
+
+
 def ssh_public_key():
     """Return the app's SSH public key, generating the keypair on first use."""
     if not os.path.exists(SSH_KEY):
@@ -210,8 +217,9 @@ def bootstrap_host(host, password):
 
 
 def ssh_exec(host, command, timeout=3600):
+    argv = ["bash", "-c", command] if is_self(host) else ssh_argv(host) + [command]
     try:
-        p = subprocess.run(ssh_argv(host) + [command], capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
         return p.returncode, p.stdout + p.stderr
     except subprocess.TimeoutExpired:
         return 124, "ssh timeout"
@@ -363,7 +371,13 @@ echo "OS=$OS;PENDING=$P;REBOOT=$R;STACKS=$D;LASTRUN=$U"
 """
 
 
-def install_script(host):
+def install_script(host, env_lines=None):
+    if is_self(host):
+        # written by the service user; executed via sudo (see deploy scripts)
+        with open(SELF_SCRIPT, "w") as f:
+            f.write("#!/bin/bash\n" + "".join(e + "\n" for e in (env_lines or [])) + "\n" + AUTO_UPDATE_SH)
+        os.chmod(SELF_SCRIPT, 0o700)
+        return 0, "installed"
     payload = base64.b64encode(AUTO_UPDATE_SH.encode()).decode()
     cmd = (f"echo {payload} | base64 -d > /usr/local/sbin/auto-update.sh && "
            "chmod 755 /usr/local/sbin/auto-update.sh && echo installed")
@@ -374,7 +388,8 @@ def install_script(host):
 
 def probe(host):
     # send probe over stdin so quoting is not an issue
-    proc = subprocess.run(ssh_argv(host) + ["bash -s"], input=PROBE_SH, capture_output=True, text=True, timeout=120)
+    argv = ["bash", "-s"] if is_self(host) else ssh_argv(host) + ["bash -s"]
+    proc = subprocess.run(argv, input=PROBE_SH, capture_output=True, text=True, timeout=120)
     info = {"reachable": proc.returncode == 0, "ts": time.time(), "error": ""}
     if proc.returncode != 0:
         info["error"] = (proc.stdout + proc.stderr).strip()[-300:]
@@ -428,27 +443,33 @@ def do_update(run_id, host, snapshot=True):
                 except Exception as e:
                     run["snapshot"] = "failed"
                     log_append(run_id, f"snapshot failed: {e}")
-        rc, out = install_script(host)
-        log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
-
         env = [f"ALLOW_REBOOT={1 if cfg.get('allow_reboot', True) else 0}"]
         if cfg.get("exclude_pkgs"):
             env.append(f"EXCLUDE_PKGS={cfg['exclude_pkgs']}")
         if "recreate" in cfg:
             env.append(f"RECREATE={cfg['recreate']}")
+        rc, out = install_script(host, env)
+        log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
+
         log_append(run_id, "running update script")
-        proc = subprocess.Popen(ssh_argv(host) + [" ".join(env) + " /usr/local/sbin/auto-update.sh"],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        if is_self(host):
+            run_argv = ["sudo", "-n", "bash", SELF_SCRIPT]
+        else:
+            run_argv = ssh_argv(host) + [" ".join(env) + " /usr/local/sbin/auto-update.sh"]
+        proc = subprocess.Popen(run_argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         for line in proc.stdout:
             log_append(run_id, line.rstrip())
         proc.wait()
         log_append(run_id, f"script exited rc={proc.returncode}")
+        if is_self(host) and proc.returncode != 0:
+            raise RuntimeError(f"update script failed rc={proc.returncode}")
 
         # reboot drops the ssh connection: wait for the VM to come back
-        log_append(run_id, "waiting for host to be reachable...")
-        if not wait_ssh(host):
-            raise RuntimeError("host unreachable after update/reboot (15 min)")
-        log_append(run_id, "host reachable")
+        if not is_self(host):
+            log_append(run_id, "waiting for host to be reachable...")
+            if not wait_ssh(host):
+                raise RuntimeError("host unreachable after update/reboot (15 min)")
+            log_append(run_id, "host reachable")
         for svc in cfg.get("postboot", []):
             rc, out = ssh_exec(host, f"systemctl start {svc}; systemctl is-active {svc}", timeout=120)
             log_append(run_id, f"service {svc}: {out.strip()}")
@@ -741,6 +762,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ssh": h.get("ssh"), "os": h.get("os", ""), "probe": st.get("probe"),
                 "last_run": st.get("last_run"),
                 "depends_on": h.get("depends_on", []),
+                "self": bool(h.get("self")),
                 "snapshots": [s["name"] for s in snapshots(hid)] if PVE.get("url") and h.get("vmid") else [],
             })
         return out
@@ -903,6 +925,15 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(os.environ.get("UC_PORT", CONFIG.get("listen_port", 8088)))
+    changed = False
+    for _st in STATE.values():
+        _lr = _st.get("last_run") or {}
+        if _lr.get("status") == "running":
+            _lr["status"] = "interrupted"
+            _lr["finished"] = _lr.get("finished") or time.time()
+            changed = True
+    if changed:
+        save_state()
     for p in (CONFIG_PATH, SSH_KEY):
         try:
             os.chmod(p, 0o600)

@@ -27,6 +27,16 @@
   },
   "hosts": [
     {
+      "id": "self",
+      "name": "update-center LXC (this container)",
+      "self": true,
+      "type": "lxc",
+      "vmid": 190,
+      "node": "pve",
+      "os": "debian",
+      "allow_reboot": true
+    },
+    {
       "id": "zabbix",
       "name": "Zabbix appliance",
       "vmid": 105,

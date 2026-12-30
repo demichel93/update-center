@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.1] - 2026-12-30
+
+### Added
+- Self-update: host entry with `"self": true` updates the update-center LXC itself (local `apt` + no SSH). Script written to `/var/lib/update-center/self-update.sh` and run via a narrow sudoers rule (`sudo -n bash <that file>`), added by the deploy scripts. Probe and reboot handling work locally; a run interrupted by the container rebooting is marked `interrupted` at next start. Dashboard shows a `this host` badge for it.
+
 ## [v0.2.0] - 2026-12-30
 
 ### Security

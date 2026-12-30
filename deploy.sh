@@ -30,9 +30,10 @@ pct create "$CTID" "local:vztmpl/$TEMPLATE" \
   --unprivileged 1 --features nesting=1 --onboot 1 --start 1
 
 echo "-> installing packages inside CT"
-pct exec "$CTID" -- bash -c 'apt-get -qq update && apt-get -qq -y install openssh-server python3 >/dev/null'
+pct exec "$CTID" -- bash -c 'apt-get -qq update && apt-get -qq -y install openssh-server python3 sudo >/dev/null'
 pct exec "$CTID" -- bash -c 'mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs'
 pct exec "$CTID" -- bash -c 'id -u update-center >/dev/null 2>&1 || useradd -r -d /var/lib/update-center -s /usr/sbin/nologin update-center'
+pct exec "$CTID" -- bash -c 'echo "update-center ALL=(root) NOPASSWD: /usr/bin/bash /var/lib/update-center/self-update.sh" > /etc/sudoers.d/update-center; chmod 440 /etc/sudoers.d/update-center'
 
 echo "-> generating ssh key for the service user"
 pct exec "$CTID" -- bash -c '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519 >/dev/null'

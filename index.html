@@ -161,7 +161,7 @@ function render() {
     const deps = (h.depends_on || []).length ? `<div class="dim">after: ${esc(h.depends_on.join(", "))}</div>` : "";
     return `<tr>
       <td><input type="checkbox" class="sel" value="${esc(h.id)}"></td>
-      <td><b>${esc(h.name)}</b>${deps}<div class="dim mono">${esc(h.ssh)}</div></td>
+      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
       <td>${ago(p.lastrun || (p.la !== undefined ? Number(p.la) : 0))}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>

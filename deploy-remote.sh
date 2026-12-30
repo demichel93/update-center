@@ -6,10 +6,12 @@ set -euo pipefail
 CT="${1:?usage: $0 root@<ct-ip>}"
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-echo "-> preparing CT (python3, sshd, user, dirs)"
-ssh "$CT" 'apt-get -qq update && apt-get -qq -y install python3 openssh-server >/dev/null; \
+echo "-> preparing CT (python3, sshd, sudo, user, dirs)"
+ssh "$CT" 'apt-get -qq update && apt-get -qq -y install python3 openssh-server sudo >/dev/null; \
            id -u update-center >/dev/null 2>&1 || useradd -r -d /var/lib/update-center -s /usr/sbin/nologin update-center; \
-           mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs'
+           mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs; \
+           echo "update-center ALL=(root) NOPASSWD: /usr/bin/bash /var/lib/update-center/self-update.sh" > /etc/sudoers.d/update-center; \
+           chmod 440 /etc/sudoers.d/update-center'
 
 echo "-> pushing files"
 scp "$APP_DIR/update_center.py"     "$CT:/opt/update-center/update_center.py"

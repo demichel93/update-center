@@ -1,5 +1,7 @@
 {
   "listen_port": 8088,
+  "tls_cert": "",
+  "tls_key": "",
   "auth": { "user": "admin", "password": "CHANGE-ME" },
   "ssh_key": "/etc/update-center/id_ed25519",
   "ssh_user": "root",

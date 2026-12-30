@@ -32,9 +32,10 @@ pct create "$CTID" "local:vztmpl/$TEMPLATE" \
 echo "-> installing packages inside CT"
 pct exec "$CTID" -- bash -c 'apt-get -qq update && apt-get -qq -y install openssh-server python3 >/dev/null'
 pct exec "$CTID" -- bash -c 'mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs'
+pct exec "$CTID" -- bash -c 'id -u update-center >/dev/null 2>&1 || useradd -r -d /var/lib/update-center -s /usr/sbin/nologin update-center'
 
-echo "-> generating ssh key for the CT (root)"
-pct exec "$CTID" -- bash -c '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519'
+echo "-> generating ssh key for the service user"
+pct exec "$CTID" -- bash -c '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519 >/dev/null'
 
 echo "-> pushing app files"
 pct push "$CTID" "$APP_DIR/update_center.py" /opt/update-center/update_center.py
@@ -43,7 +44,7 @@ pct push "$CTID" "$APP_DIR/index.html"       /opt/update-center/index.html
 pct push "$CTID" "$APP_DIR/config.example.json" /etc/update-center/config.json
 pct push "$CTID" "$APP_DIR/update-center.service" /etc/systemd/system/update-center.service
 
-pct exec "$CTID" -- bash -c 'systemctl daemon-reload && systemctl enable update-center && systemctl restart update-center'
+pct exec "$CTID" -- bash -c 'chown -R update-center:update-center /opt/update-center /etc/update-center /var/lib/update-center; chmod 700 /etc/update-center; chmod 600 /etc/update-center/id_ed25519 /etc/update-center/config.json; systemctl daemon-reload && systemctl enable update-center && systemctl restart update-center'
 
 echo
 echo "Dashboard: http://${IP%/*}:8088"

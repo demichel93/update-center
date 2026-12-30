@@ -2,6 +2,19 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.0] - 2026-12-30
+
+### Security
+- Login rate limiting: 10 failed attempts per IP per 5 min → 429 (applies to login form and HTTP Basic); counter resets on success.
+- CSRF/origin check: cross-origin POSTs rejected (`Origin` must match `Host`).
+- Request body capped at 1 MB (413); malformed JSON → 400; internal errors no longer leak exception details.
+- Constant-time password comparison (login and Basic); expired sessions pruned on login.
+- Dashboard `esc()` now escapes single quotes (XSS via host id/snapshot name in `onclick`).
+- Security headers on every response: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Content-Security-Policy` with `frame-ancestors 'none'`.
+- IPv4-mapped IPv6 client addresses normalized for the network allowlist.
+- Optional HTTPS: set `tls_cert`/`tls_key` in config; session cookie gets `Secure` when TLS is on.
+- Service runs as dedicated `update-center` system user (not root); deploy scripts create it and chown app/config/state dirs; config and SSH key permissions enforced at startup (`0600`).
+
 ## [v0.1.11] - 2026-12-30
 
 ### Added

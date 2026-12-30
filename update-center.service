@@ -5,9 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
+User=update-center
+Group=update-center
 WorkingDirectory=/opt/update-center
 Environment=UC_CONFIG=/etc/update-center/config.json
+Environment=HOME=/var/lib/update-center
 Environment=UC_PORT=8088
 ExecStart=/usr/bin/python3 /opt/update-center/update_center.py
 Restart=always

@@ -4,6 +4,7 @@
 Stdlib only. Runs in an LXC, ssh's into VMs, snapshots via Proxmox API.
 """
 import base64
+import hmac
 import ipaddress
 import json
 import os
@@ -76,6 +77,8 @@ def ip_allowed(ip):
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
     for c in cidrs:
         try:
             if addr in ipaddress.ip_network(c, strict=False):
@@ -606,6 +609,28 @@ def run_log(run_id, offset=0):
 SESSIONS = {}          # token -> expiry epoch
 SESSION_TTL = 7 * 86400
 COOKIE = "uc_session"
+LOGIN_FAILS = {}       # ip -> [failure timestamps]
+FAIL_WINDOW = 300
+FAIL_LIMIT = 10
+MAX_BODY = 1_000_000
+TLS_ON = bool(CONFIG.get("tls_cert") and CONFIG.get("tls_key"))
+
+
+def prune_sessions():
+    now = time.time()
+    for t in [t for t, exp in SESSIONS.items() if exp <= now]:
+        SESSIONS.pop(t, None)
+
+
+def login_blocked(ip):
+    now = time.time()
+    arr = [t for t in LOGIN_FAILS.get(ip, []) if now - t < FAIL_WINDOW]
+    LOGIN_FAILS[ip] = arr
+    return len(arr) >= FAIL_LIMIT
+
+
+def login_failed(ip):
+    LOGIN_FAILS.setdefault(ip, []).append(time.time())
 
 LOGIN_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>update-center login</title>
@@ -657,12 +682,25 @@ class Handler(BaseHTTPRequestHandler):
             return True
         hdr = self.headers.get("Authorization", "")
         if hdr.startswith("Basic "):
+            ip = self.client_address[0]
+            if login_blocked(ip):
+                return False
             try:
                 _, _, p = base64.b64decode(hdr[6:]).decode().partition(":")
             except Exception:
+                login_failed(ip)
                 return False
-            return p == a["password"]
+            if hmac.compare_digest(p.encode(), a["password"].encode()):
+                return True
+            login_failed(ip)
+            return False
         return False
+
+    def _origin_ok(self):
+        origin = self.headers.get("Origin")
+        if not origin or origin == "null":
+            return True
+        return urllib.parse.urlparse(origin).netloc == self.headers.get("Host")
 
     def _ip_ok(self):
         if ip_allowed(self.client_address[0]):
@@ -680,6 +718,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -739,17 +783,36 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._ip_ok():
             return
+        if not self._origin_ok():
+            self._send(403, {"error": "cross-origin request rejected"})
+            return
         p = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0) or 0)
-        body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if length > MAX_BODY:
+            self._send(413, {"error": "request too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        except json.JSONDecodeError:
+            self._send(400, {"error": "invalid JSON"})
+            return
         if p.path == "/api/login":
+            ip = self.client_address[0]
+            if login_blocked(ip):
+                self._send(429, {"error": "too many attempts, try again later"})
+                return
             a = CONFIG.get("auth") or {}
-            if not a.get("password") or body.get("password") == a["password"]:
+            given = str(body.get("password") or "")
+            if not a.get("password") or hmac.compare_digest(given.encode(), a["password"].encode()):
+                LOGIN_FAILS.pop(ip, None)
+                prune_sessions()
                 tok = secrets.token_urlsafe(24)
                 SESSIONS[tok] = time.time() + SESSION_TTL
-                self._send(200, {"ok": True},
-                           headers={"Set-Cookie": f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"})
+                cookie = (f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
+                          + ("; Secure" if TLS_ON else ""))
+                self._send(200, {"ok": True}, headers={"Set-Cookie": cookie})
             else:
+                login_failed(ip)
                 self._send(401, {"error": "wrong password"})
             return
         if p.path == "/api/logout":
@@ -834,10 +897,22 @@ class Handler(BaseHTTPRequestHandler):
                 pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{snap}/rollback")
                 self._send(200, {"ok": True})
         except Exception as e:
-            self._send(500, {"error": str(e)})
+            print(f"request error: {e}", flush=True)
+            self._send(500, {"error": "internal error"})
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("UC_PORT", CONFIG.get("listen_port", 8088)))
-    print(f"update-center listening on :{port}, hosts={list(HOSTS)}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    for p in (CONFIG_PATH, SSH_KEY):
+        try:
+            os.chmod(p, 0o600)
+        except OSError:
+            pass
+    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    if TLS_ON:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(CONFIG["tls_cert"], CONFIG["tls_key"])
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    scheme = "https" if TLS_ON else "http"
+    print(f"update-center listening on {scheme}://0.0.0.0:{port}, hosts={list(HOSTS)}", flush=True)
+    srv.serve_forever()

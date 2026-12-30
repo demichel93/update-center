@@ -6,8 +6,9 @@ set -euo pipefail
 CT="${1:?usage: $0 root@<ct-ip>}"
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-echo "-> preparing CT (python3, sshd, dirs)"
+echo "-> preparing CT (python3, sshd, user, dirs)"
 ssh "$CT" 'apt-get -qq update && apt-get -qq -y install python3 openssh-server >/dev/null; \
+           id -u update-center >/dev/null 2>&1 || useradd -r -d /var/lib/update-center -s /usr/sbin/nologin update-center; \
            mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs'
 
 echo "-> pushing files"
@@ -20,12 +21,17 @@ echo "-> config (existing config.json kept)"
 scp "$APP_DIR/config.example.json" "$CT:/opt/update-center/config.example.json"
 ssh "$CT" 'test -f /etc/update-center/config.json || cp /opt/update-center/config.example.json /etc/update-center/config.json'
 
+echo "-> ssh key + ownership for the service user"
+ssh "$CT" '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519 >/dev/null; \
+           chown -R update-center:update-center /opt/update-center /etc/update-center /var/lib/update-center; \
+           chmod 700 /etc/update-center; chmod 600 /etc/update-center/id_ed25519 /etc/update-center/config.json'
+
 echo "-> enabling/restarting service"
 ssh "$CT" 'systemctl daemon-reload && systemctl enable update-center && systemctl restart update-center && sleep 1 && systemctl is-active update-center && grep -m1 . /opt/update-center/VERSION 2>/dev/null || true'
 
 echo
 echo "Dashboard: http://${CT#root@}:8088"
 echo "1) edit /etc/update-center/config.json in the CT (hosts + pve token)"
-echo "2) add this public key to /root/.ssh/authorized_keys on every VM:"
-ssh "$CT" '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519 >/dev/null; cat /etc/update-center/id_ed25519.pub'
+echo "2) add this public key to /root/.ssh/authorized_keys on every VM (or use the Setup SSH button):"
+ssh "$CT" 'cat /etc/update-center/id_ed25519.pub'
 echo "3) ssh root@${CT#root@} 'systemctl restart update-center'"

@@ -13,14 +13,15 @@ ssh "$CT" 'apt-get -qq update && apt-get -qq -y install python3 openssh-server >
 echo "-> pushing files"
 scp "$APP_DIR/update_center.py"     "$CT:/opt/update-center/update_center.py"
 scp "$APP_DIR/index.html"           "$CT:/opt/update-center/index.html"
+scp "$APP_DIR/VERSION"              "$CT:/opt/update-center/VERSION" 2>/dev/null || true
 scp "$APP_DIR/update-center.service" "$CT:/etc/systemd/system/update-center.service"
 
 echo "-> config (existing config.json kept)"
 scp "$APP_DIR/config.example.json" "$CT:/opt/update-center/config.example.json"
 ssh "$CT" 'test -f /etc/update-center/config.json || cp /opt/update-center/config.example.json /etc/update-center/config.json'
 
-echo "-> enabling service"
-ssh "$CT" 'systemctl daemon-reload && systemctl enable --now update-center && systemctl --no-pager status update-center | head -5'
+echo "-> enabling/restarting service"
+ssh "$CT" 'systemctl daemon-reload && systemctl enable update-center && systemctl restart update-center && sleep 1 && systemctl is-active update-center && grep -m1 . /opt/update-center/VERSION 2>/dev/null || true'
 
 echo
 echo "Dashboard: http://${CT#root@}:8088"

@@ -38,6 +38,7 @@
 <body>
 <header>
   <h1>update-center</h1>
+  <span class="pill" id="verpill">v–</span>
   <span class="pill" id="pvepill">pve: …</span>
   <div class="sp"></div>
   <span class="meta" id="stamp"></span>
@@ -77,6 +78,7 @@ function pill(text, cls) { return `<span class="pill ${cls || ""}">${esc(text)}<
 
 function render() {
   if (!STATE) return;
+  $("verpill").textContent = "v" + (STATE.version || "?");
   $("pvepill").textContent = "pve: " + (STATE.pve ? "connected" : "not configured");
   $("pvepill").className = "pill " + (STATE.pve ? "ok" : "warn");
   $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();

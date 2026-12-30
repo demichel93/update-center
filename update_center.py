@@ -20,6 +20,11 @@ CONFIG = json.load(open(os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "confi
 LOG_DIR = CONFIG.get("log_dir", "/var/lib/update-center/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
+try:
+    VERSION = open(os.path.join(APP_DIR, "VERSION")).read().strip()
+except OSError:
+    VERSION = "dev"
+
 SSH_KEY = CONFIG.get("ssh_key", "")
 SSH_USER = CONFIG.get("ssh_user", "root")
 HOSTS = {h["id"]: h for h in CONFIG.get("hosts", [])}
@@ -369,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _state(self):
         out = {"hosts": [], "runs": sorted(RUN_STORE.values(), key=lambda r: -r["started"])[:30],
-               "pve": bool(PVE.get("url"))}
+               "pve": bool(PVE.get("url")), "version": VERSION}
         for hid, h in HOSTS.items():
             st = STATE.get(hid, {})
             out["hosts"].append({

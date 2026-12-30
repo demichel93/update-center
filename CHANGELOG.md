@@ -2,6 +2,12 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.4] - 2026-12-30
+
+### Added
+- `VERSION` file, shown in the dashboard header and served in `/api/state`; re-running the deploy script now restarts the service (that's the update path).
+- Fix: `deploy.sh` app path after the repo move.
+
 ## [v0.1.3] - 2026-12-30
 
 ### Changed

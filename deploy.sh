@@ -10,7 +10,7 @@ IP=192.168.100.190/24
 GW=192.168.100.1
 STORAGE=local-lvm              # a storage that supports rootfs
 DEBIAN_MAJOR=${DEBIAN_MAJOR:-13}   # Debian 13 (trixie) template
-APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 SSH_SRC_IP="192.168.100.145"   # your workstation, allowed to ssh in for the initial push
 
 echo "-> resolving debian-${DEBIAN_MAJOR} template"
@@ -39,10 +39,11 @@ pct exec "$CTID" -- bash -c '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen 
 echo "-> pushing app files"
 pct push "$CTID" "$APP_DIR/update_center.py" /opt/update-center/update_center.py
 pct push "$CTID" "$APP_DIR/index.html"       /opt/update-center/index.html
+[ -f "$APP_DIR/VERSION" ] && pct push "$CTID" "$APP_DIR/VERSION" /opt/update-center/VERSION
 pct push "$CTID" "$APP_DIR/config.example.json" /etc/update-center/config.json
 pct push "$CTID" "$APP_DIR/update-center.service" /etc/systemd/system/update-center.service
 
-pct exec "$CTID" -- bash -c 'systemctl daemon-reload && systemctl enable --now update-center'
+pct exec "$CTID" -- bash -c 'systemctl daemon-reload && systemctl enable update-center && systemctl restart update-center'
 
 echo
 echo "Dashboard: http://${IP%/*}:8088"

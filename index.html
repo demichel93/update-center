@@ -46,17 +46,21 @@
   <h1>update-center</h1>
   <span class="pill" id="verpill">v–</span>
   <span class="pill" id="pvepill">pve: …</span>
+  <span class="pill dim" id="batchpill" style="display:none"></span>
   <div class="sp"></div>
   <span class="meta" id="stamp"></span>
+  <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
+  <button onclick="updateBatch(true)" class="primary" title="Run every host in dependency order">Update all</button>
   <button onclick="refreshAll()">Refresh all</button>
 </header>
 <main>
   <div class="wrap"><table>
     <thead><tr>
+      <th><input type="checkbox" id="selall" onchange="toggleAll(this)"></th>
       <th>Host</th><th>VM</th><th>Status</th><th>Updates</th><th>Reboot</th><th>Stacks</th>
       <th>Last run</th><th>Snapshots</th><th>Actions</th>
     </tr></thead>
-    <tbody id="rows"><tr><td colspan="9" class="dim">loading…</td></tr></tbody>
+    <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
   <details open>
     <summary>Run log <span id="logrun" class="dim"></span></summary>
@@ -98,8 +102,10 @@ function render() {
     const stacks = !p.reachable ? "–" : (p.stacks ?? 0);
     const snaps = (h.snapshots || []).map(s => `<button onclick="rollback('${esc(h.id)}','${esc(s)}')" title="rollback to ${esc(s)}">${esc(s)}</button>`).join("") || `<span class="dim">–</span>`;
     const btn = (action, label, cls, extra) => `<button class="${cls||""}" onclick="${action}('${esc(h.id)}'${extra||""})" ${running ? "disabled" : ""}>${label}</button>`;
+    const deps = (h.depends_on || []).length ? `<div class="dim">after: ${esc(h.depends_on.join(", "))}</div>` : "";
     return `<tr>
-      <td><b>${esc(h.name)}</b><div class="dim mono">${esc(h.ssh)}</div></td>
+      <td><input type="checkbox" class="sel" value="${esc(h.id)}"></td>
+      <td><b>${esc(h.name)}</b>${deps}<div class="dim mono">${esc(h.ssh)}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
       <td>${ago(p.lastrun || (p.la !== undefined ? Number(p.la) : 0))}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
@@ -114,6 +120,26 @@ function render() {
   }).join("");
   if (running) { currentRun = running; followLog(); }
   else if (currentRun && !running && logStatus !== "done") { followLog(true); }
+
+  const b = (STATE.batches || []).find(x => x.status === "running");
+  const bp = $("batchpill");
+  if (b) {
+    const i = b.hosts.indexOf(b.current);
+    bp.style.display = ""; bp.className = "pill warn";
+    bp.textContent = `batch ${i >= 0 ? i + 1 : "?"}/${b.hosts.length} · ${b.current || "…"}`;
+  } else bp.style.display = "none";
+}
+
+function toggleAll(el) { document.querySelectorAll(".sel").forEach(c => c.checked = el.checked) }
+
+async function updateBatch(all, snapshot = true) {
+  const ids = all ? STATE.hosts.map(h => h.id) : [...document.querySelectorAll(".sel:checked")].map(c => c.value);
+  if (!ids.length) return toast("select at least one host");
+  try {
+    const r = await api("/api/batch", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({hosts: ids, snapshot})});
+    toast("queued: " + r.order.join(" → "));
+    refreshAll();
+  } catch (e) { toast("batch: " + e.message) }
 }
 
 async function refreshAll() {

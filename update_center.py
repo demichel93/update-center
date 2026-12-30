@@ -315,18 +315,111 @@ def do_update(run_id, host, snapshot=True):
 
 
 RUN_STORE = {}
+ACTIVE = {}          # host -> run_id, one run per host at a time
+ACTIVE_LOCK = threading.Lock()
+BATCHES = {}         # batch_id -> {id, hosts, current, status, started, finished, failed}
+
+
+def new_run(host, status="running"):
+    with ACTIVE_LOCK:
+        if host in ACTIVE:
+            raise RuntimeError(f"{host} is already being updated")
+        run_id = f"{int(time.time() * 1000)}-{host}"
+        ACTIVE[host] = run_id
+    with RUNS_LOCK:
+        RUNS[run_id] = {"host": host, "status": status, "log": [], "started": time.time(),
+                        "finished": None, "snapshot": None}
+        RUN_STORE[run_id] = {"id": run_id, "host": host, "status": status, "started": RUNS[run_id]["started"],
+                             "finished": None, "snapshot": None}
+    return run_id
+
+
+def release(host):
+    with ACTIVE_LOCK:
+        ACTIVE.pop(host, None)
+
+
+def _run_and_release(run_id, host, snapshot):
+    try:
+        do_update(run_id, host, snapshot)
+    finally:
+        release(host)
 
 
 def start_update(host, snapshot=True):
-    with RUNS_LOCK:
-        run_id = str(int(time.time() * 1000))
-        RUNS[run_id] = {"host": host, "status": "running", "log": [], "started": time.time(),
-                        "finished": None, "snapshot": None}
-        RUN_STORE[run_id] = {"id": run_id, "host": host, "status": "running", "started": RUNS[run_id]["started"],
-                             "finished": None, "snapshot": None}
-    t = threading.Thread(target=do_update, args=(run_id, host, snapshot), daemon=True)
-    t.start()
+    run_id = new_run(host)
+    threading.Thread(target=_run_and_release, args=(run_id, host, snapshot), daemon=True).start()
     return run_id
+
+
+def topo_order(host_ids):
+    """Dependencies first. Pulls in prerequisites not explicitly selected."""
+    order, seen, temp = [], set(), set()
+
+    def visit(h):
+        if h in seen:
+            return
+        if h in temp:
+            raise RuntimeError(f"dependency cycle at {h}")
+        temp.add(h)
+        for d in HOSTS.get(h, {}).get("depends_on", []):
+            if d in HOSTS:
+                visit(d)
+        temp.discard(h)
+        seen.add(h)
+        order.append(h)
+
+    for h in host_ids:
+        visit(h)
+    return order
+
+
+def _record_skipped(host, reason):
+    rid = f"{int(time.time() * 1000)}-{host}-skipped"
+    with RUNS_LOCK:
+        RUNS[rid] = {"host": host, "status": "skipped", "log": [], "started": time.time(),
+                     "finished": time.time(), "snapshot": None}
+        RUN_STORE[rid] = {"id": rid, "host": host, "status": "skipped", "started": time.time(),
+                          "finished": time.time(), "snapshot": None}
+    log_append(rid, f"skipped: {reason}")
+    STATE.setdefault(host, {})["last_run"] = {"status": "skipped", "finished": time.time(), "snapshot": None,
+                                              "reason": reason}
+    save_state()
+
+
+def run_batch(batch_id, hosts, snapshot):
+    b = BATCHES[batch_id]
+    failed = set()
+    for h in hosts:
+        b["current"] = h
+        bad = [d for d in HOSTS[h].get("depends_on", []) if d in failed]
+        if bad:
+            _record_skipped(h, f"prerequisite failed: {', '.join(bad)}")
+            failed.add(h)
+            continue
+        try:
+            rid = new_run(h)
+        except RuntimeError as e:
+            _record_skipped(h, str(e))
+            failed.add(h)
+            continue
+        _run_and_release(rid, h, snapshot)
+        if RUNS[rid]["status"] != "ok":
+            failed.add(h)
+    b["status"] = "done"
+    b["current"] = None
+    b["failed"] = sorted(failed)
+    b["finished"] = time.time()
+    save_state()
+
+
+def start_batch(host_ids, snapshot=True):
+    order = topo_order(host_ids)
+    batch_id = str(int(time.time() * 1000))
+    BATCHES[batch_id] = {"id": batch_id, "hosts": order, "current": None, "status": "running",
+                         "started": time.time(), "finished": None, "failed": []}
+    threading.Thread(target=run_batch, args=(batch_id, order, snapshot), daemon=True).start()
+    return batch_id
 
 
 def run_log(run_id, offset=0):
@@ -374,13 +467,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _state(self):
         out = {"hosts": [], "runs": sorted(RUN_STORE.values(), key=lambda r: -r["started"])[:30],
-               "pve": bool(PVE.get("url")), "version": VERSION}
+               "pve": bool(PVE.get("url")), "version": VERSION,
+               "batches": sorted(BATCHES.values(), key=lambda b: -b["started"])[:5],
+               "active": dict(ACTIVE)}
         for hid, h in HOSTS.items():
             st = STATE.get(hid, {})
             out["hosts"].append({
                 "id": hid, "name": h.get("name", hid), "vmid": h.get("vmid"), "node": h.get("node"),
                 "ssh": h.get("ssh"), "os": h.get("os", ""), "probe": st.get("probe"),
                 "last_run": st.get("last_run"),
+                "depends_on": h.get("depends_on", []),
                 "snapshots": [s["name"] for s in snapshots(hid)] if PVE.get("url") and h.get("vmid") else [],
             })
         return out
@@ -418,6 +514,18 @@ class Handler(BaseHTTPRequestHandler):
         p = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0) or 0)
         body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if p.path == "/api/batch":
+            ids = body.get("hosts") or list(HOSTS)
+            unknown = [h for h in ids if h not in HOSTS]
+            if unknown:
+                self._send(400, {"error": f"unknown hosts: {unknown}"})
+                return
+            try:
+                bid = start_batch(ids, snapshot=body.get("snapshot", True))
+                self._send(200, {"batch": bid, "order": BATCHES[bid]["hosts"]})
+            except Exception as e:
+                self._send(409, {"error": str(e)})
+            return
         m = re.match(r"^/api/hosts/([^/]+)/(probe|update|install|rollback)$", p.path)
         if not m:
             self._send(404, {"error": "not found"})

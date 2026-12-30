@@ -2,6 +2,13 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.6] - 2026-12-30
+
+### Added
+- Host prerequisites: `"depends_on": ["hostid", ...]` in host config. `POST /api/batch` runs selected hosts sequentially in topological order (prerequisites pulled in automatically); if a prerequisite fails, its dependents are skipped with reason.
+- One run per host at a time (duplicate update requests rejected).
+- UI: row checkboxes, **Update selected** / **Update all** buttons, batch progress pill, `after:` dependency hint per host.
+
 ## [v0.1.5] - 2026-12-30
 
 ### Changed

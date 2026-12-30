@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.5.0] - 2026-12-30
+
+### Changed (UI treat from unslop-anything review)
+- Visible `:focus-visible` outline on all controls; aria-labels on every input that had only a placeholder (settings CIDR, password change, wizard/bootstrap passwords, workflow picker, login password).
+- Modals: shared `.modal` class, responsive width (`min(92vw, 600px)`), `role="dialog" aria-modal="true"`, Escape and backdrop click close them, first field focused on open.
+- Header no longer wraps the title; workflow dropdown is not rebuilt on unchanged polls; "Check" shows "Checking…" while probing; empty run log shows an empty-state line; per-row Update is no longer the blue primary; em dashes removed from UI copy.
+- Detector: 9 findings → 0.
+
 ## [v0.4.3] - 2026-12-30
 
 ### Docs

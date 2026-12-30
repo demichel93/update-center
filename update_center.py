@@ -898,7 +898,7 @@ LOGIN_HTML = """<!doctype html>
 <form onsubmit="return login(event)">
  <h1>update-center</h1>
  <div id="err"></div>
- <input id="pw" type="password" placeholder="password" autofocus autocomplete="current-password">
+ <input id="pw" type="password" aria-label="Password" placeholder="password" autofocus autocomplete="current-password">
  <button type="submit">Log in</button>
 </form>
 <script>

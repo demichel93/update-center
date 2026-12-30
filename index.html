@@ -9,8 +9,8 @@
           --ok:#3ecf8e; --warn:#f0b429; --bad:#ef596f; --acc:#4a9eff; }
   * { box-sizing:border-box }
   body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif }
-  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel) }
-  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.3px }
+  header { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel) }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.3px; white-space:nowrap }
   header .sp { flex:1 }
   header .meta { color:var(--dim); font-size:12px }
   main { padding:18px 20px; max-width:1500px; margin:0 auto }
@@ -24,6 +24,7 @@
   .dim { color:var(--dim) } .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px }
   button { background:var(--panel2); color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:6px 10px; cursor:pointer; font-size:12px; white-space:nowrap }
   button:hover { border-color:var(--acc); color:#fff }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--acc); outline-offset:2px }
   input, select { background:#0b0d11; color:var(--txt); border:1px solid var(--line); border-radius:5px; padding:6px 8px; font:inherit; font-size:13px }
   input[type=checkbox] { padding:0; accent-color:var(--acc); width:auto }
   button.primary { background:#1d3a57; border-color:#2a5b8a }
@@ -34,6 +35,11 @@
   summary { cursor:pointer; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.6px }
   #log { background:#0a0c10; border:1px solid var(--line); border-radius:6px; padding:10px; height:340px; overflow:auto;
          white-space:pre-wrap; font-family:ui-monospace,Menlo,monospace; font-size:12px; margin-top:8px }
+  #log:empty::before { content:"No runs yet. Pick a workflow to run."; color:var(--dim) }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center }
+  .modal > div { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; max-height:90vh; overflow:auto; max-width:min(92vw,600px) }
+  .modal.sm > div { max-width:min(92vw,340px) }
+  @media (max-width:640px) { input, select { font-size:16px } header { padding:10px 12px } main { padding:12px } }
   .snaps { display:flex; flex-direction:column; gap:4px; max-width:190px }
   .snaps button { text-align:left; overflow:hidden; text-overflow:ellipsis; max-width:190px }
   .wrap { overflow-x:auto }
@@ -52,7 +58,7 @@
   <div class="sp"></div>
   <span class="meta" id="stamp"></span>
   <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
-  <select id="wf_select" title="Workflow to run" style="max-width:240px"></select>
+  <select id="wf_select" aria-label="Workflow to run" title="Workflow to run" style="max-width:240px"></select>
   <button onclick="runWorkflow()" class="primary" title="Run selected workflow">Run workflow</button>
   <button onclick="wfOpen()" title="Edit workflows">Workflows</button>
   <button onclick="wizOpen()">Add host</button>
@@ -85,14 +91,14 @@
       <div class="dim" style="font-size:12px; margin:4px 0 6px">
         Only these networks may open the dashboard (CIDR, comma separated). Empty = everyone allowed. Your IP: <span id="sm_client" class="mono"></span>
       </div>
-      <input id="sm_cidrs" style="width:100%" placeholder="192.168.100.0/24, 10.0.0.0/8">
+      <input id="sm_cidrs" aria-label="Allowed networks (CIDR)" style="width:100%" placeholder="192.168.100.0/24, 10.0.0.0/8">
     </div>
     <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
       <b>Change dashboard password</b>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px">
-        <input id="pw_cur" type="password" placeholder="current password" autocomplete="current-password">
-        <input id="pw_new" type="password" placeholder="new password (min 8)" autocomplete="new-password">
-        <input id="pw_new2" type="password" placeholder="repeat new password" autocomplete="new-password">
+        <input id="pw_cur" type="password" aria-label="Current password" placeholder="current password" autocomplete="current-password">
+        <input id="pw_new" type="password" aria-label="New password" placeholder="new password (min 8)" autocomplete="new-password">
+        <input id="pw_new2" type="password" aria-label="Repeat new password" placeholder="repeat new password" autocomplete="new-password">
         <button class="primary" onclick="changePassword()">Change password</button>
       </div>
       <div id="pw_msg" class="dim" style="font-size:12px; margin-top:6px"></div>
@@ -117,8 +123,8 @@
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
-  <div id="wfmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
-    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:600px; max-height:90vh; overflow:auto">
+  <div id="wfmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Workflows">
+    <div>
       <b>Workflows</b>
       <div id="wf_list" style="margin-top:8px"></div>
       <div id="wf_editor" style="display:none; margin-top:14px; border-top:1px solid var(--line); padding-top:12px">
@@ -137,13 +143,13 @@
       <div id="wf_msg" class="dim" style="font-size:12px; margin-top:8px"></div>
     </div>
   </div>
-  <div id="wizmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
-    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:480px; max-height:90vh; overflow:auto">
-      <b id="wz_title">Add host — 1/4</b>
+  <div id="wizmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Add host">
+    <div>
+      <b id="wz_title">Add host (1 of 4)</b>
 
       <div id="wz_step1" style="margin-top:10px">
         <label>Pick a VM from Proxmox (optional)<br>
-          <select id="wz_vm" style="width:100%" onchange="wizPickVM()"><option value="">— manual entry —</option></select>
+          <select id="wz_vm" style="width:100%" onchange="wizPickVM()"><option value="">manual entry</option></select>
         </label>
         <div id="wz_vms_hint" class="dim" style="font-size:12px; margin-top:6px"></div>
       </div>
@@ -168,7 +174,7 @@
           <span id="wz_test_msg" class="dim" style="font-size:12px"></span>
         </div>
         <div style="display:flex; gap:8px; margin-top:10px">
-          <input id="wz_pw" type="password" placeholder="root password (optional)" style="flex:1">
+          <input id="wz_pw" type="password" aria-label="Root password" placeholder="root password (optional)" style="flex:1">
           <button onclick="wizBootstrap()">Install SSH key</button>
         </div>
         <div id="wz_boot_msg" class="dim" style="font-size:12px; margin-top:6px"></div>
@@ -187,8 +193,8 @@
       <div id="wz_msg" class="dim" style="font-size:12px; margin-top:8px"></div>
     </div>
   </div>
-  <div id="hostmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
-    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:460px; max-height:90vh; overflow:auto">
+  <div id="hostmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Edit host">
+    <div>
       <b id="host_title">Host</b>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; margin-top:10px">
         <label>ID<br><input id="hf_id" style="width:100%" placeholder="zabbix"></label>
@@ -212,8 +218,8 @@
       <div id="host_msg" class="dim" style="margin-top:8px; font-size:12px"></div>
     </div>
   </div>
-  <div id="appsmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
-    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:340px">
+  <div id="appsmodal" class="modal sm" style="display:none" role="dialog" aria-modal="true" aria-label="Applications on host">
+    <div>
       <b>Applications on <span id="apps_host" class="mono"></span></b>
       <p class="dim" style="font-size:12px">Selected apps run their update command during every update of this host.</p>
       <div id="apps_list" style="margin-bottom:10px"></div>
@@ -224,11 +230,11 @@
       <div id="apps_msg" class="dim" style="margin-top:8px; font-size:12px"></div>
     </div>
   </div>
-  <div id="bootmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
-    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:340px">
+  <div id="bootmodal" class="modal sm" style="display:none" role="dialog" aria-modal="true" aria-label="Install SSH key">
+    <div>
       <b>Install SSH key on <span id="boot_host" class="mono"></span></b>
       <p class="dim" style="font-size:12px">The root password is used for this one login only and is not stored.</p>
-      <input type="password" id="boot_pw" style="width:100%; margin-bottom:10px" placeholder="root password" onkeydown="if(event.key==='Enter')bootstrapSubmit()">
+      <input type="password" id="boot_pw" aria-label="Root password" style="width:100%; margin-bottom:10px" placeholder="root password" onkeydown="if(event.key==='Enter')bootstrapSubmit()">
       <div style="display:flex; gap:8px">
         <button class="primary" onclick="bootstrapSubmit()">Install key</button>
         <button onclick="closeBootstrap()">Cancel</button>
@@ -265,8 +271,11 @@ function render() {
   if (!STATE) return;
   $("verpill").textContent = "v" + (STATE.version || "?");
   const wsel = $("wf_select"), wcur = wsel.value;
-  wsel.innerHTML = (STATE.workflows || []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("");
-  if (wcur && [...wsel.options].some(o => o.value === wcur)) wsel.value = wcur;
+  const wopts = (STATE.workflows || []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("");
+  if (wsel.dataset.opts !== wopts) {
+    wsel.innerHTML = wopts; wsel.dataset.opts = wopts;
+    if (wcur && [...wsel.options].some(o => o.value === wcur)) wsel.value = wcur;
+  }
   $("pvepill").textContent = "pve: " + (STATE.pve ? "connected" : "not configured");
   $("pvepill").className = "pill " + (STATE.pve ? "ok" : "warn");
   $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
@@ -291,8 +300,8 @@ function render() {
       <td>${ago(p.lastrun)}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
       <td><div class="snaps">${snaps}</div></td>
       <td><div class="actions">
-        ${btn("probeHost", "Check", "", "")}
-        ${btn("updateHost", "Update", "primary", "")}
+        <button onclick="probeHost('${esc(h.id)}', this)" ${running ? "disabled" : ""}>Check</button>
+        ${btn("updateHost", "Update", "", "")}
         ${btn("updateHostNoSnap", "Update, no snapshot", "", "")}
         ${btn("installScript", "Push script", "", "")}
         ${btn("appsEditor", "Apps", "", "")}
@@ -395,22 +404,23 @@ async function wizOpen() {
   wizStep = 1; wizSavedId = null;
   ["wz_id", "wz_name", "wz_vmid", "wz_node", "wz_ssh", "wz_pw", "wz_test_msg", "wz_boot_msg", "wz_msg"].forEach(id => $(id).value = "");
   $("wz_type").value = "qemu"; $("wz_self").checked = false;
-  $("wz_vm").innerHTML = '<option value="">— manual entry —</option>';
+  $("wz_vm").innerHTML = '<option value="">manual entry</option>';
   $("wz_vms_hint").textContent = "loading Proxmox VMs…";
   $("wz_apps").innerHTML = "";
   $("wizmodal").style.display = "flex";
+  focusFirst("wizmodal");
   wizShow();
   try {
     const r = await api("/api/pve/vms");
     wizVMs = r.vms || [];
     if (r.error) $("wz_vms_hint").textContent = "Proxmox not available: " + r.error;
-    else if (!wizVMs.length) $("wz_vms_hint").textContent = "No VMs returned by Proxmox — fill details manually.";
+    else if (!wizVMs.length) $("wz_vms_hint").textContent = "No VMs returned by Proxmox. Fill details manually.";
     else {
       $("wz_vms_hint").textContent = "";
       wizVMs.forEach(v => {
         const o = document.createElement("option");
         o.value = v.vmid;
-        o.textContent = `${v.vmid} — ${v.name || "?"} (${v.type}, ${v.status}) · ${v.node}`;
+        o.textContent = `${v.vmid} · ${v.name || "?"} (${v.type}, ${v.status}) · ${v.node}`;
         $("wz_vm").appendChild(o);
       });
     }
@@ -425,7 +435,7 @@ function wizPickVM() {
 }
 function wizShow() {
   for (let i = 1; i <= 4; i++) $("wz_step" + i).style.display = i === wizStep ? "" : "none";
-  $("wz_title").textContent = `Add host — ${wizStep}/4`;
+  $("wz_title").textContent = `Add host (${wizStep} of 4)`;
   $("wz_next").textContent = wizStep === 4 ? "Finish" : "Next";
   $("wz_back").style.display = wizStep === 1 ? "none" : "";
   $("wz_msg").textContent = "";
@@ -514,6 +524,7 @@ function hostEditor(id) {
   $("hf_self").checked = !!h.self; $("hf_reboot").checked = h.allow_reboot !== false;
   $("host_del").style.display = ""; $("host_msg").textContent = "";
   $("hostmodal").style.display = "flex";
+  focusFirst("hostmodal");
 }
 function closeHost() { $("hostmodal").style.display = "none"; hostEditing = null; }
 const csv = v => v.split(",").map(x => x.trim()).filter(Boolean);
@@ -549,6 +560,7 @@ async function appsEditor(id) {
       `<label style="display:block;margin:4px 0"><input type="checkbox" class="appsel" value="${esc(k)}" ${sel.includes(k) ? "checked" : ""}> ${esc(v)}</label>`).join("");
     $("apps_msg").textContent = "";
     $("appsmodal").style.display = "flex";
+    focusFirst("appsmodal");
   } catch (e) { toast(e.message) }
 }
 function closeApps() { $("appsmodal").style.display = "none"; appsHost = null; }
@@ -570,7 +582,7 @@ function bootstrapHost(id) {
   $("boot_pw").value = "";
   $("boot_msg").textContent = "";
   $("bootmodal").style.display = "flex";
-  $("boot_pw").focus();
+  $("boot_pw").focus(); // input is already visible, focus immediately
 }
 function closeBootstrap() { $("bootmodal").style.display = "none"; bootHost = null; }
 async function bootstrapSubmit() {
@@ -589,7 +601,7 @@ async function bootstrapSubmit() {
 
 let wfEditingId = null;
 const WF_ACTIONS = {update: "update (snapshot + reboot)", update_nosnap: "update (no snapshot)", shutdown: "shutdown (graceful)", stop: "power off (PVE stop)", start: "power on (PVE start)"};
-function wfOpen() { $("wfmodal").style.display = "flex"; wfEditClose(); wfRenderList(); $("wf_msg").textContent = ""; }
+function wfOpen() { $("wfmodal").style.display = "flex"; wfEditClose(); wfRenderList(); $("wf_msg").textContent = ""; focusFirst("wfmodal"); }
 function wfClose() { $("wfmodal").style.display = "none"; }
 function wfRenderList() {
   const wfs = STATE.workflows || [];
@@ -668,7 +680,16 @@ async function refreshAll() {
   try { STATE = await api("/api/state"); render(); } catch (e) { toast("state: " + e.message) }
 }
 
-async function probeHost(id) { try { await api(`/api/hosts/${id}/probe`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); await refreshAll(); } catch(e) { toast(e.message) } }
+async function probeHost(id, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+  try {
+    await api(`/api/hosts/${encodeURIComponent(id)}/probe`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"});
+    await refreshAll();
+  } catch(e) {
+    toast(e.message);
+    if (btn) { btn.disabled = false; btn.textContent = "Check"; }
+  }
+}
 async function installScript(id) { try { const r = await api(`/api/hosts/${id}/install`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); toast(r.rc === 0 ? "script installed" : "install failed: " + r.out.slice(-120)); } catch(e) { toast(e.message) } }
 async function updateHost(id, snapshot = true) {
   try { const r = await api(`/api/hosts/${id}/update`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({snapshot})});
@@ -694,6 +715,22 @@ function followLog(once) {
       logStatus = r.status === "running" ? "" : "done";
       if (!once) logTimer = setTimeout(() => followLog(false), 1200);
     });
+}
+
+const MODALS = {wfmodal: () => wfClose(), wizmodal: () => wizClose(), hostmodal: () => closeHost(),
+                appsmodal: () => closeApps(), bootmodal: () => closeBootstrap()};
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  for (const [id, close] of Object.entries(MODALS)) {
+    if ($(id).style.display !== "none") { close(); break; }
+  }
+});
+for (const [id, close] of Object.entries(MODALS)) {
+  $(id).addEventListener("mousedown", e => { if (e.target === $(id)) close(); });
+}
+function focusFirst(id) {
+  const el = $(id).querySelector("input:not([disabled]), select, textarea");
+  if (el) setTimeout(() => el.focus(), 30);
 }
 
 refreshAll();

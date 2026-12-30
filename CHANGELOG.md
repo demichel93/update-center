@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.7] - 2026-12-30
+
+### Fixed
+- Fluxer's rexctl requires its new layout dir: update now runs `rexctl upgrade --yes --dir /home/fluxer/fluxer-container` when that folder exists.
+
 ## [v0.10.6] - 2026-12-30
 
 ### Fixed

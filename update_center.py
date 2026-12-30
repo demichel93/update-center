@@ -630,7 +630,7 @@ APP_CATALOG = {
                "update": "pihole -up"},
     "fluxer": {"name": "Fluxer (rexctl)",
                "detect": "su - fluxer -c 'command -v rexctl' >/dev/null 2>&1 || command -v rexctl >/dev/null 2>&1",
-               "update": "if su - fluxer -c 'command -v rexctl' >/dev/null 2>&1; then su - fluxer -c 'rexctl upgrade --yes'; else rexctl upgrade --yes; fi"},
+               "update": "if su - fluxer -c 'test -d /home/fluxer/fluxer-container' 2>/dev/null; then su - fluxer -c 'rexctl upgrade --yes --dir /home/fluxer/fluxer-container'; else su - fluxer -c 'rexctl upgrade --yes' || rexctl upgrade --yes; fi"},
     "tailscale": {"name": "Tailscale", "detect": "command -v tailscale >/dev/null 2>&1",
                   "update": "tailscale update --yes"},
     "node-red": {"name": "Node-RED (npm global)", "detect": "command -v node-red >/dev/null 2>&1",

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.11.0] - 2026-12-30
+
+### Added
+- New workflow action **"power off + offline snapshot"**: PVE stop → wait stopped → create snapshot (pending task) → PVE start → wait running. Available in the workflow editor (`offline_snapshot`).
+
+### Verified
+- Mocked stop/snapshot/start run logs the three steps and leaves the VM running; JS syntax clean.
+
 ## [v0.10.7] - 2026-12-30
 
 ### Fixed

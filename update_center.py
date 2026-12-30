@@ -246,7 +246,7 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
-WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "shutdown", "stop", "start")
+WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "offline_snapshot", "shutdown", "stop", "start")
 
 
 def all_snapshots(host):
@@ -941,6 +941,35 @@ def run_workflow_batch(batch_id):
                         pve_delete_snapshot(h, s["name"])
                         log_append(rid, f"deleted snapshot {s['name']}")
                     ok = True
+            except Exception as e:
+                log_append(rid, f"ERROR: {e}")
+            with RUNS_LOCK:
+                RUNS[rid]["status"] = "ok" if ok else "failed"
+                RUNS[rid]["finished"] = time.time()
+                RUN_STORE[rid]["status"] = RUNS[rid]["status"]
+                RUN_STORE[rid]["finished"] = RUNS[rid]["finished"]
+            st["status"] = "ok" if ok else "failed"
+        elif act == "offline_snapshot":
+            rid = f"{int(time.time() * 1000)}-{h}-offline_snapshot"
+            with RUNS_LOCK:
+                RUNS[rid] = {"host": h, "status": "running", "log": [], "started": time.time(),
+                             "finished": None, "snapshot": None}
+                RUN_STORE[rid] = {"id": rid, "host": h, "status": "running", "started": time.time(),
+                                  "finished": None, "snapshot": None}
+            ok = False
+            try:
+                log_append(rid, "powering off the VM for an offline snapshot...")
+                pve_action(h, "stop")
+                if not pve_wait_status(h, "stopped", timeout=180):
+                    raise RuntimeError("timeout waiting for the VM to stop")
+                name = take_snapshot(h, rid)
+                RUNS[rid]["snapshot"] = name
+                log_append(rid, f"offline snapshot {name} created")
+                log_append(rid, "powering the VM back on...")
+                pve_action(h, "start")
+                if not pve_wait_status(h, "running", timeout=180):
+                    raise RuntimeError("snapshot done, but the VM did not start")
+                ok = True
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")
             with RUNS_LOCK:

@@ -720,7 +720,7 @@ async function bootstrapSubmit() {
 }
 
 let wfEditingId = null;
-const WF_ACTIONS = {update: "update (snapshot + reboot)", update_nosnap: "update (no snapshot)", delsnap: "delete existing snapshots", shutdown: "shutdown (graceful)", stop: "power off (PVE stop)", start: "power on (PVE start)"};
+const WF_ACTIONS = {update: "update (snapshot + reboot)", update_nosnap: "update (no snapshot)", delsnap: "delete existing snapshots", offline_snapshot: "power off + offline snapshot", shutdown: "shutdown (graceful)", stop: "power off (PVE stop)", start: "power on (PVE start)"};
 function wfOpen() { $("wfmodal").style.display = "flex"; wfEditClose(); wfRenderList(); $("wf_msg").textContent = ""; focusFirst("wfmodal"); }
 function wfClose() { $("wfmodal").style.display = "none"; }
 function wfRenderList() {

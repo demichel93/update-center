@@ -179,10 +179,31 @@
         <label>Workflow name<br><input id="wf_name" style="width:100%" placeholder="NFS host: update dependants, power off, update main, power back on"></label>
         <div id="wf_steps" style="margin-top:8px"></div>
         <button onclick="wfAddStep()">+ Add step</button>
-        <div style="display:grid; grid-template-columns:1fr auto; gap:8px 12px; margin-top:10px; align-items:end">
-          <label>Schedule (cron: minute hour day month weekday, e.g. <span class="mono">0 3 * * 0</span> = Sundays 03:00)<br>
-            <input id="wf_sched" style="width:100%" placeholder="0 3 * * 0"></label>
-          <label style="white-space:nowrap"><input type="checkbox" id="wf_sched_on"> enabled</label>
+        <div style="margin-top:10px; border-top:1px solid var(--line); padding-top:10px">
+          <label>Schedule<br>
+            <select id="wf_freq" style="width:100%" onchange="wfFreqChange()">
+              <option value="off">not scheduled (manual only)</option>
+              <option value="daily">every day</option>
+              <option value="weekly">every week</option>
+              <option value="monthly">every month</option>
+              <option value="custom">advanced (cron expression)</option>
+            </select>
+          </label>
+          <div id="wf_sched_row" style="display:flex; gap:10px; align-items:end; flex-wrap:wrap; margin-top:8px">
+            <label id="wf_time_wrap">at time<br><input id="wf_time" type="time" value="03:00" onchange="wfSchedHint()"></label>
+            <label id="wf_dow_wrap" style="display:none">on<br>
+              <select id="wf_dow" onchange="wfSchedHint()">
+                <option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option>
+                <option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option>
+                <option value="0">Sunday</option>
+              </select>
+            </label>
+            <label id="wf_dom_wrap" style="display:none">day of month<br><input id="wf_dom" type="number" min="1" max="28" value="1" style="width:90px" oninput="wfSchedHint()"></label>
+            <label id="wf_sched_wrap" style="display:none; flex:1; min-width:180px">cron expression<br>
+              <input id="wf_sched" style="width:100%" placeholder="0 3 * * 0" oninput="wfSchedHint()"></label>
+            <button type="button" id="wf_clear_sched" onclick="wfClearSched()" title="Remove the schedule">No schedule</button>
+          </div>
+          <div id="wf_sched_hint" class="dim" style="font-size:12px; margin-top:6px"></div>
         </div>
         <div style="display:flex; gap:8px; margin-top:10px">
           <button class="primary" onclick="wfSave()">Save workflow</button>
@@ -770,11 +791,62 @@ function wfStepRow(host, action) {
     <button onclick="this.parentNode.remove()" title="remove step">✕</button>`;
   $("wf_steps").appendChild(d);
 }
+function wfFreqChange() {
+  const m = $("wf_freq").value;
+  $("wf_time_wrap").style.display = m === "daily" || m === "weekly" || m === "monthly" ? "" : "none";
+  $("wf_dow_wrap").style.display = m === "weekly" ? "" : "none";
+  $("wf_dom_wrap").style.display = m === "monthly" ? "" : "none";
+  $("wf_sched_wrap").style.display = m === "custom" ? "" : "none";
+  $("wf_sched_row").style.display = m === "off" ? "none" : "";
+  wfSchedHint();
+}
+function wfBuildSchedule() {
+  const m = $("wf_freq").value;
+  if (m === "off") return "";
+  if (m === "custom") return $("wf_sched").value.trim();
+  const [hh, mm] = ($("wf_time").value || "03:00").split(":").map(Number);
+  if (m === "daily") return `${mm} ${hh} * * *`;
+  if (m === "weekly") return `${mm} ${hh} * * ${$("wf_dow").value}`;
+  return `${mm} ${hh} ${Math.max(1, Math.min(28, Number($("wf_dom").value) || 1))} * *`;
+}
+function wfSchedHint() {
+  const h = $("wf_sched_hint");
+  const m = $("wf_freq").value;
+  if (m === "off") { h.textContent = "Runs only when you press Run workflow."; return }
+  if (m === "custom") { h.textContent = $("wf_sched").value.trim() ? "cron: minute hour day month weekday (0-7, 0 = Sunday)" : "enter a cron expression"; return }
+  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const t = ($("wf_time").value || "03:00");
+  if (m === "daily") h.textContent = `Runs every day at ${t}.`;
+  else if (m === "weekly") h.textContent = `Runs every ${names[Number($("wf_dow").value)]} at ${t}.`;
+  else if (m === "monthly") h.textContent = `Runs on day ${$("wf_dom").value} of each month at ${t}.`;
+}
+function wfClearSched() {
+  $("wf_freq").value = "off"; wfFreqChange();
+}
+function wfSetSchedule(cron, enabled) {
+  $("wf_sched").value = "";
+  $("wf_time").value = "03:00"; $("wf_dow").value = "1"; $("wf_dom").value = "1";
+  if (!cron || !enabled) { $("wf_freq").value = "off"; wfFreqChange(); return }
+  let m;
+  if ((m = /^(\d+) (\d+) \* \* \*$/.exec(cron))) {
+    $("wf_freq").value = "daily";
+    $("wf_time").value = `${String(m[2]).padStart(2, "0")}:${String(m[1]).padStart(2, "0")}`;
+  } else if ((m = /^(\d+) (\d+) \* \* ([0-7])$/.exec(cron))) {
+    $("wf_freq").value = "weekly";
+    $("wf_time").value = `${String(m[2]).padStart(2, "0")}:${String(m[1]).padStart(2, "0")}`;
+    $("wf_dow").value = String(Number(m[3]) % 7);
+  } else if ((m = /^(\d+) (\d+) (\d+) \* \*$/.exec(cron))) {
+    $("wf_freq").value = "monthly";
+    $("wf_time").value = `${String(m[2]).padStart(2, "0")}:${String(m[1]).padStart(2, "0")}`;
+    $("wf_dom").value = m[3];
+  } else { $("wf_freq").value = "custom"; $("wf_sched").value = cron }
+  wfFreqChange();
+}
 function wfNew() {
   wfEditingId = null;
   $("wf_editor").style.display = "";
   $("wf_name").value = "";
-  $("wf_sched").value = ""; $("wf_sched_on").checked = false;
+  wfSetSchedule("", false);
   $("wf_steps").innerHTML = "";
   const first = (STATE.hosts || [])[0];
   if (first) wfStepRow(first.id, "update");
@@ -786,8 +858,7 @@ function wfEdit(id) {
   wfEditingId = id;
   $("wf_editor").style.display = "";
   $("wf_name").value = w.name;
-  $("wf_sched").value = w.schedule || "";
-  $("wf_sched_on").checked = !!w.schedule_enabled;
+  wfSetSchedule(w.schedule || "", !!w.schedule_enabled);
   $("wf_steps").innerHTML = "";
   w.steps.forEach(s => wfStepRow(s.host, s.action));
 }
@@ -800,8 +871,8 @@ function wfAddStep() {
 async function wfSave() {
   const steps = [...document.querySelectorAll("#wf_steps > div")].map(d => ({
     host: d.querySelector(".wf_host").value, action: d.querySelector(".wf_act").value}));
-  const wf = {name: $("wf_name").value.trim(), steps,
-    schedule: $("wf_sched").value.trim(), schedule_enabled: $("wf_sched_on").checked};
+  const sched = wfBuildSchedule();
+  const wf = {name: $("wf_name").value.trim(), steps, schedule: sched, schedule_enabled: !!sched};
   if (wfEditingId) wf.id = wfEditingId;
   try {
     const r = await api("/api/workflows/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({workflow: wf})});

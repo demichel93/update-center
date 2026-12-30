@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.14.1] - 2026-12-30
+
+### Changed
+- Friendly schedule editor: "not scheduled / every day / every week / every month / advanced (cron)" picker with a time field, weekday dropdown, day-of-month number, plain-English preview ("Runs every Sunday at 03:30.") and a "No schedule" reset. Existing cron values are parsed back into the friendly form when recognized.
+
+### Verified
+- Chromium: weekly + monthly + custom round-trips build the expected cron (`30 3 * * 0`, `0 4 1 * *`, `*/15 * * * *`); JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.14.0] - 2026-12-30
 
 ### Added

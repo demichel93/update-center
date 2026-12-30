@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.5] - 2026-12-30
+
+### Fixed
+- Fluxer app detection/update: `rexctl` lives in the `fluxer` user's environment, not root's PATH. Detect and update now run through `su - fluxer` when available, falling back to root.
+
 ## [v0.10.4] - 2026-12-30
 
 ### Fixed

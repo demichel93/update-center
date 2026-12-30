@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to **update-center** are documented here.
+
+## [v0.1.1] - 2026-12-30
+
+### Added
+- `CHANGELOG.md` (this file).
+
+## [v0.1.0] - 2026-12-30
+
+### Added
+- `update_center.py` — stdlib-only Python web service: `/api/state`, per-host `probe`, `update`, `install`, `rollback`, live run log; HTTP Basic auth.
+- `index.html` — dashboard: host status (online, pending updates, reboot needed, compose stacks), manual Check / Update / Update without snapshot / Push script buttons, live log view, snapshot list with rollback.
+- Proxmox API integration: pre-update snapshots (`pre-update-<ts>`, keep last 2), auto-detection of VMs that cannot be snapshotted (PCI/USB passthrough, RDM disks), snapshot skipped gracefully with reason logged.
+- `auto-update.sh` (pushed to hosts by the dashboard): apt / dnf / zypper OS updates, compose discovery via container labels, `autoupdate: false` label opt-out, pull → down → up (or pull → up), conditional reboot, post-boot service start.
+- Update run flow: snapshot → push script → run over SSH → wait for host after reboot → start postboot services → verify services → refresh probe.
+- `deploy.sh` — creates the Debian 12 LXC on the Proxmox host, installs the app, systemd unit, generates SSH key.
+- `update-center.service`, `config.example.json`.

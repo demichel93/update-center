@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.3] - 2026-12-30
+
+### Fixed
+- Snapshot create/delete are Proxmox tasks; the app called them and never waited, so chained deletes failed silently ("snapshots are not being removed"). Now every snapshot POST/DELETE waits on its UPID task and reports the real task error; prune-after-create and the workflow's "delete existing snapshots" step delete newest-first and refresh the cache.
+
+### Verified
+- Mocked task polling (success + failure path), prune order and cache refresh; Python compile.
+
 ## [v0.10.2] - 2026-12-30
 
 ### Fixed

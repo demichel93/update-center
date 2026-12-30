@@ -330,6 +330,28 @@ def pve_vms():
     return sorted(out, key=lambda x: x["vmid"] or 0)
 
 
+def pve_wait_task(node, upid, timeout=900):
+    """Wait for a Proxmox task (UPID) to finish; raise on failure."""
+    if not upid:
+        return
+    end = time.time() + timeout
+    while time.time() < end:
+        st = pve_api("GET", f"/nodes/{node}/tasks/{urllib.parse.quote(str(upid))}/status") or {}
+        if st.get("status") == "stopped":
+            if st.get("exitstatus") != "OK":
+                raise RuntimeError(f"task failed: {st.get('exitstatus')}")
+            return
+        time.sleep(2)
+    raise RuntimeError("task timed out")
+
+
+def pve_delete_snapshot(host, snapname):
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    upid = pve_api("DELETE", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{snapname}")
+    pve_wait_task(cfg["node"], upid)
+
+
 def pve_vm_ip(node, vmid, kind):
     """Ask the guest for its IP: qemu via guest agent, lxc via interfaces endpoint."""
     if kind == "lxc":
@@ -492,12 +514,15 @@ def take_snapshot(host, run_id):
     cfg = HOSTS[host]
     kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
     name = f"{PVE.get('snapshot_prefix','pre-update')}-{time.strftime('%Y%m%d-%H%M%S')}"
-    pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot",
-            {"snapname": name, "description": f"update-center run {run_id}"})
-    # prune old snapshots beyond keep
+    upid = pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot",
+                   {"snapname": name, "description": f"update-center run {run_id}"})
+    pve_wait_task(cfg["node"], upid)
+    # prune old snapshots beyond keep (newest first so children go before parents)
     keep = int(PVE.get("keep_snapshots", 2))
-    for s in sorted(snapshots(host, fresh=True), key=lambda x: x.get("snaptime", 0), reverse=True)[keep:]:
-        pve_api("DELETE", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{s['name']}")
+    fresh = sorted(snapshots(host, fresh=True), key=lambda x: x.get("snaptime", 0), reverse=True)
+    for s in fresh[keep:]:
+        pve_delete_snapshot(host, s["name"])
+    snapshots(host, fresh=True)
     return name
 
 
@@ -886,15 +911,13 @@ def run_workflow_batch(batch_id):
                                   "finished": None, "snapshot": None}
             ok = False
             try:
-                cfg = HOSTS[h]
-                kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
                 snaps = all_snapshots(h)
                 if not snaps:
                     log_append(rid, "no snapshots to delete")
                     ok = True
                 else:
                     for s in snaps:
-                        pve_api("DELETE", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{s['name']}")
+                        pve_delete_snapshot(h, s["name"])
                         log_append(rid, f"deleted snapshot {s['name']}")
                     ok = True
             except Exception as e:

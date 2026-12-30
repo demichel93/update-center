@@ -376,6 +376,8 @@ echo "OS=$OS;PENDING=$P;REBOOT=$R;STACKS=$D;LASTRUN=$U"
 APP_CATALOG = {
     "pihole": {"name": "Pi-hole", "detect": "command -v pihole >/dev/null 2>&1",
                "update": "pihole -up"},
+    "fluxer": {"name": "Fluxer (rexctl)", "detect": "command -v rexctl >/dev/null 2>&1",
+               "update": "rexctl upgrade --yes"},
     "tailscale": {"name": "Tailscale", "detect": "command -v tailscale >/dev/null 2>&1",
                   "update": "tailscale update --yes"},
     "node-red": {"name": "Node-RED (npm global)", "detect": "command -v node-red >/dev/null 2>&1",

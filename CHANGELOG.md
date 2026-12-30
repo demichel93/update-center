@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.3] - 2026-12-30
+
+### Added
+- Fluxer (rexctl installs) to the app catalog: `rexctl upgrade --yes`, skipped when `rexctl` isn't installed.
+
 ## [v0.2.2] - 2026-12-30
 
 ### Added

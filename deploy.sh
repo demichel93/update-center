@@ -9,13 +9,19 @@ BRIDGE=vmbr0
 IP=192.168.100.190/24
 GW=192.168.100.1
 STORAGE=local-lvm              # a storage that supports rootfs
-TEMPLATE=debian-12-standard_12.7-1_amd64.tar.zst   # `pveam list local` to check exact name
+DEBIAN_MAJOR=${DEBIAN_MAJOR:-13}   # Debian 13 (trixie) template
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SSH_SRC_IP="192.168.100.145"   # your workstation, allowed to ssh in for the initial push
 
-echo "-> downloading template if needed"
-pveam update >/dev/null
-pveam list local | grep -q "$TEMPLATE" || pveam download local "$TEMPLATE"
+echo "-> resolving debian-${DEBIAN_MAJOR} template"
+TEMPLATE=$(pveam list local | awk '/debian-'"$DEBIAN_MAJOR"'-standard/{print $1}' | head -1 | cut -d/ -f2)
+if [ -z "$TEMPLATE" ]; then
+  pveam update >/dev/null
+  TEMPLATE=$(pveam available --section system | awk '/debian-'"$DEBIAN_MAJOR"'-standard/{print $2}' | head -1)
+  [ -n "$TEMPLATE" ] || { echo "no debian-${DEBIAN_MAJOR} template available"; exit 1; }
+  pveam download local "$TEMPLATE"
+fi
+echo "   using $TEMPLATE"
 
 echo "-> creating CT $CTID"
 pct create "$CTID" "local:vztmpl/$TEMPLATE" \

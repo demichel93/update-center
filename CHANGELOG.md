@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.3] - 2026-12-30
+
+### Changed
+- `deploy.sh` resolves the Debian 13 (`debian-13-standard`) template automatically (override with `DEBIAN_MAJOR=12`) instead of a hardcoded Debian 12 filename.
+
 ## [v0.1.2] - 2026-12-30
 
 ### Added

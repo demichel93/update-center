@@ -916,6 +916,25 @@ class Handler(BaseHTTPRequestHandler):
             save_config()
             self._send(200, {"ok": True})
             return
+        if p.path == "/api/settings/password":
+            ip = self.client_address[0]
+            if login_blocked(ip):
+                self._send(429, {"error": "too many attempts, try again later"})
+                return
+            a = CONFIG.get("auth") or {}
+            cur = str(body.get("current") or "")
+            new = str(body.get("new") or "")
+            if len(new) < 8:
+                self._send(400, {"error": "new password must be at least 8 characters"})
+                return
+            if a.get("password") and not hmac.compare_digest(cur.encode(), a["password"].encode()):
+                login_failed(ip)
+                self._send(401, {"error": "current password is wrong"})
+                return
+            CONFIG["auth"] = {**a, "password": new}
+            save_config()
+            self._send(200, {"ok": True})
+            return
         if p.path == "/api/settings/test":
             ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True)
             self._send(200 if ok else 502, {"ok": ok, "msg": msg})

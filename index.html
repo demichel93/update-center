@@ -85,6 +85,16 @@
       <input id="sm_cidrs" style="width:100%" placeholder="192.168.100.0/24, 10.0.0.0/8">
     </div>
     <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
+      <b>Change dashboard password</b>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px">
+        <input id="pw_cur" type="password" placeholder="current password" autocomplete="current-password">
+        <input id="pw_new" type="password" placeholder="new password (min 8)" autocomplete="new-password">
+        <input id="pw_new2" type="password" placeholder="repeat new password" autocomplete="new-password">
+        <button class="primary" onclick="changePassword()">Change password</button>
+      </div>
+      <div id="pw_msg" class="dim" style="font-size:12px; margin-top:6px"></div>
+    </div>
+    <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
       <b>SSH public key</b>
       <div class="dim" style="font-size:12px; margin:4px 0 6px">Add this key to /root/.ssh/authorized_keys on a host, or use the <b>Setup SSH</b> button next to it.</div>
       <input id="sm_pubkey" readonly style="width:100%; font-family:ui-monospace,Menlo,monospace; font-size:11px">
@@ -264,6 +274,18 @@ async function saveSettings(test) {
 }
 
 async function logout() { await fetch("/api/logout", {method: "POST"}); location.reload(); }
+
+async function changePassword() {
+  const cur = $("pw_cur").value, nw = $("pw_new").value, nw2 = $("pw_new2").value;
+  if (nw.length < 8) return ($("pw_msg").textContent = "new password must be at least 8 characters");
+  if (nw !== nw2) return ($("pw_msg").textContent = "new passwords do not match");
+  try {
+    await api("/api/settings/password", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({current: cur, new: nw})});
+    $("pw_msg").textContent = "password changed";
+    $("pw_cur").value = ""; $("pw_new").value = ""; $("pw_new2").value = "";
+  } catch (e) { $("pw_msg").textContent = e.message }
+}
 
 let appsHost = null, APP_CATALOG_CACHE = null;
 async function appsEditor(id) {

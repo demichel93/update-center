@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.6] - 2026-12-30
+
+### Added
+- Change password form in the Settings panel: current password + new password (min 8 chars, repeated for confirmation); `POST /api/settings/password` verifies the current one, rate-limited like login, saves to `config.json`.
+
 ## [v0.2.5] - 2026-12-30
 
 ### Fixed

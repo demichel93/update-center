@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.6.0] - 2026-12-30
+
+### Changed (impeccable polish pass)
+- New palette (cooler neutrals, teal accent, tinted status pills), refined type scale and spacing, row hover, gradient-free flat surfaces, styled focus outline, selection colour, tabular numerals for data.
+- Host table decluttered: per row only **Update** + **⋯** menu (Check status, Update without snapshot, Push update script, Applications, Edit host, Setup SSH key); menu is a fixed-position popup so the table's horizontal scroller no longer clips it.
+- Summary line above the table (hosts / updates pending / reboot needed); empty-host state row; run log uses a proper panel card.
+- Detector clean again (0 findings).
+
 ## [v0.5.0] - 2026-12-30
 
 ### Changed (UI treat from unslop-anything review)

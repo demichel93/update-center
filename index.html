@@ -806,7 +806,7 @@ document.addEventListener("keydown", e => {
   for (const [id, close] of Object.entries(MODALS)) {
     if ($(id).style.display !== "none") { close(); return; }
   }
-  document.querySelectorAll("details.menu[open]").forEach(d => d.removeAttribute("open"));
+  $("rowmenu").style.display = "none";
 });
 document.addEventListener("click", e => {
   const m = $("rowmenu");

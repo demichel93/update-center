@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.9.1] - 2026-12-30
+
+### Changed
+- Cleanup: removed the leftover `details.menu` selector from the Escape handler (the row menu is now a fixed popup; Escape just hides `#rowmenu`).
+
+### Verified
+- Compile, dashboard JS syntax, detector 0 findings, dependency batch test, live smoke of state/audit/settings (PVE config persisted, token masked).
+
 ## [v0.9.0] - 2026-12-30
 
 ### Added

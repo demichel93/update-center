@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.2] - 2026-12-30
+
+### Fixed
+- Wizard "Install SSH key" could answer `unknown host` when the host ID contained characters the server strips (e.g. a dot): the client now sanitises the ID, uses the ID returned by `/api/hosts/save`, and treats `already exists` as success.
+
+### Verified
+- JS syntax and unslop detector clean.
+
 ## [v0.10.1] - 2026-12-30
 
 ### Changed

@@ -587,9 +587,15 @@ async function wizTest() {
 }
 async function wizSaveHost() {
   const host = wizHostObj();
-  await api("/api/hosts/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({host})});
-  wizSavedId = host.id;
-  return host.id;
+  host.id = host.id.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  try {
+    const r = await api("/api/hosts/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({host})});
+    wizSavedId = r.id || host.id;
+  } catch (e) {
+    if (/already exists/.test(e.message)) wizSavedId = host.id;
+    else throw e;
+  }
+  return wizSavedId;
 }
 async function wizBootstrap() {
   try {

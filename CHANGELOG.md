@@ -2,6 +2,12 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.3.0] - 2026-12-30
+
+### Performance
+- `/api/state` no longer calls the Proxmox API on every dashboard poll: snapshot lists are refreshed by a background thread every 30 s, requests read the cache. Proxmox API timeout reduced from 30 s to 8 s (configurable via `pve.timeout`).
+- Measured with an unreachable Proxmox host: `/api/state` 3–4 ms instead of blocking for up to 30 s per VM.
+
 ## [v0.2.9] - 2026-12-30
 
 ### Changed

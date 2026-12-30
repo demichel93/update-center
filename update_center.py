@@ -305,7 +305,7 @@ def pve_api(method, path, params=None):
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", "PVEAPIToken=" + PVE["token"])
     ctx = ssl._create_unverified_context() if not PVE.get("verify_tls", False) else None
-    with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+    with urllib.request.urlopen(req, timeout=PVE.get("timeout", 8), context=ctx) as r:
         return json.loads(r.read().decode()).get("data")
 
 
@@ -334,11 +334,12 @@ def snapshot_blockers(host):
 
 
 def snapshots(host, fresh=False):
+    """Cached snapshot list. HTTP requests only read the cache; a background thread refreshes it."""
+    if not fresh:
+        with SNAP_LOCK:
+            hit = SNAP_CACHE.get(host)
+        return hit[1] if hit else []
     now = time.time()
-    with SNAP_LOCK:
-        hit = SNAP_CACHE.get(host)
-        if hit and hit[0] > now and not fresh:
-            return hit[1]
     cfg = HOSTS[host]
     kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
     try:
@@ -348,8 +349,18 @@ def snapshots(host, fresh=False):
     except Exception:
         return []
     with SNAP_LOCK:
-        SNAP_CACHE[host] = (now + 60, snaps)
+        SNAP_CACHE[host] = (now, snaps)
     return snaps
+
+
+def snapshot_refresher():
+    """Keep snapshot lists warm so /api/state never waits on the Proxmox API."""
+    while True:
+        if PVE.get("url"):
+            for hid, h in list(HOSTS.items()):
+                if h.get("vmid"):
+                    snapshots(hid, fresh=True)
+        time.sleep(30)
 
 
 def take_snapshot(host, run_id):
@@ -1134,6 +1145,7 @@ if __name__ == "__main__":
             os.chmod(p, 0o600)
         except OSError:
             pass
+    threading.Thread(target=snapshot_refresher, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     if TLS_ON:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

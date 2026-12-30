@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.11.1] - 2026-12-30
+
+### Fixed
+- "offline snapshot" workflow action now performs a **graceful** power-off (PVE `shutdown`, waits up to 5 min) instead of a hard `stop`; renamed in the editor to "graceful shutdown + offline snapshot".
+
+### Verified
+- Python compile, JS syntax, unslop detector 0.
+
 ## [v0.11.0] - 2026-12-30
 
 ### Added

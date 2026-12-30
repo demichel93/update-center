@@ -958,10 +958,10 @@ def run_workflow_batch(batch_id):
                                   "finished": None, "snapshot": None}
             ok = False
             try:
-                log_append(rid, "powering off the VM for an offline snapshot...")
-                pve_action(h, "stop")
-                if not pve_wait_status(h, "stopped", timeout=180):
-                    raise RuntimeError("timeout waiting for the VM to stop")
+                log_append(rid, "gracefully shutting the VM down for an offline snapshot...")
+                pve_action(h, "shutdown")
+                if not pve_wait_status(h, "stopped", timeout=300):
+                    raise RuntimeError("timeout waiting for the VM to shut down")
                 name = take_snapshot(h, rid)
                 RUNS[rid]["snapshot"] = name
                 log_append(rid, f"offline snapshot {name} created")

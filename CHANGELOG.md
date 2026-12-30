@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.6.1] - 2026-12-30
+
+### Added
+- **Delete host** item in the row ⋯ menu, shown only when that host's checkbox on the left is ticked (confirm dialog; calls `POST /api/hosts/delete`, refuses if another host depends on it).
+
 ## [v0.6.0] - 2026-12-30
 
 ### Changed (impeccable polish pass)

@@ -750,11 +750,15 @@ function openRowMenu(ev, id) {
   const m = $("rowmenu");
   const running = (STATE.runs || []).some(r => r.status === "running");
   const dis = running ? "disabled" : "";
-  m.innerHTML = [
+  const items = [
     ["probeHost", "Check status", true], ["updateHostNoSnap", "Update without snapshot", true],
     ["installScript", "Push update script", false], ["appsEditor", "Applications", false],
     ["hostEditor", "Edit host", false], ["bootstrapHost", "Setup SSH key", false]
-  ].map(([fn, label, canDis]) => `<button onclick="rowAction('${fn}','${esc(id)}')" ${canDis ? dis : ""}>${label}</button>`).join("");
+  ];
+  const cb = document.querySelector(`.sel[value="${CSS.escape(id)}"]`);
+  if (cb && cb.checked) items.push(["deleteHostRow", "Delete host", false, "danger"]);
+  m.innerHTML = items.map(([fn, label, canDis, cls]) =>
+    `<button class="${cls || ""}" onclick="rowAction('${fn}','${esc(id)}')" ${canDis ? dis : ""}>${label}</button>`).join("");
   m.style.display = "flex";
   const b = ev.currentTarget.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, b.right - m.offsetWidth)) + "px";
@@ -762,7 +766,16 @@ function openRowMenu(ev, id) {
 }
 function rowAction(fn, id) {
   $("rowmenu").style.display = "none";
+  if (fn === "deleteHostRow") return deleteHostRow(id);
   ({probeHost, updateHostNoSnap, installScript, appsEditor, hostEditor, bootstrapHost})[fn](id);
+}
+async function deleteHostRow(id) {
+  if (!confirm(`Delete host "${id}" from the list?`)) return;
+  try {
+    await api("/api/hosts/delete", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+    toast("host " + id + " deleted");
+    await refreshAll();
+  } catch (e) { toast("delete failed: " + e.message) }
 }
 for (const [id, close] of Object.entries(MODALS)) {
   $(id).addEventListener("mousedown", e => { if (e.target === $(id)) close(); });

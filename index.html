@@ -75,6 +75,7 @@
   <button onclick="wfOpen()" title="Edit workflows">Workflows</button>
   <button onclick="wizOpen()">Add host</button>
   <button onclick="toggleSettings()">Settings</button>
+  <button onclick="auditOpen()">Audit log</button>
   <button onclick="refreshAll()">Refresh all</button>
   <button onclick="logout()" title="Log out">Logout</button>
 </header>
@@ -154,6 +155,17 @@
         <button onclick="wfClose()">Close</button>
       </div>
       <div id="wf_msg" class="dim" style="font-size:12px; margin-top:8px"></div>
+    </div>
+  </div>
+  <div id="auditmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Audit log">
+    <div>
+      <b>Audit log</b>
+      <div class="dim" style="font-size:12px; margin:4px 0 8px">Newest first. Stored in /var/lib/update-center/logs/audit.jsonl</div>
+      <div id="audit_list" style="max-height:60vh; overflow:auto"></div>
+      <div style="display:flex; gap:8px; margin-top:12px">
+        <button onclick="loadAudit()">Refresh</button>
+        <button onclick="auditClose()">Close</button>
+      </div>
     </div>
   </div>
   <div id="wizmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Add host">
@@ -732,8 +744,23 @@ function followLog(once) {
     });
 }
 
+function auditOpen() { $("auditmodal").style.display = "flex"; loadAudit(); }
+function auditClose() { $("auditmodal").style.display = "none"; }
+async function loadAudit() {
+  try {
+    const r = await api("/api/audit?limit=200");
+    const rows = (r.entries || []).map(e => {
+      const t = new Date(e.ts * 1000).toLocaleString();
+      return `<tr><td class="mono dim" style="white-space:nowrap">${esc(t)}</td><td><span class="pill">${esc(e.event)}</span></td><td>${esc(e.detail)}</td></tr>`;
+    }).join("");
+    $("audit_list").innerHTML = rows
+      ? `<table style="width:100%"><thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<div class="dim" style="padding:12px 0">No events recorded yet.</div>`;
+  } catch (e) { $("audit_list").textContent = e.message }
+}
+
 const MODALS = {wfmodal: () => wfClose(), wizmodal: () => wizClose(), hostmodal: () => closeHost(),
-                appsmodal: () => closeApps(), bootmodal: () => closeBootstrap()};
+                appsmodal: () => closeApps(), bootmodal: () => closeBootstrap(), auditmodal: () => auditClose()};
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   for (const [id, close] of Object.entries(MODALS)) {

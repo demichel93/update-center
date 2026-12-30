@@ -124,6 +124,38 @@ def clean_host(data, existing=None):
     return h
 
 
+AUDIT_FILE = os.path.join(LOG_DIR, "audit.jsonl")
+AUDIT_LOCK = threading.Lock()
+
+
+def audit(event, detail=""):
+    """Append one audit record to the local JSONL log."""
+    try:
+        rec = {"ts": time.time(), "event": event, "detail": str(detail)[:500]}
+        with AUDIT_LOCK:
+            if os.path.exists(AUDIT_FILE) and os.path.getsize(AUDIT_FILE) > 1_000_000:
+                os.replace(AUDIT_FILE, AUDIT_FILE + ".1")
+            with open(AUDIT_FILE, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+
+
+def read_audit(limit=200):
+    try:
+        with open(AUDIT_FILE) as f:
+            lines = f.readlines()[-max(1, min(limit, 1000)):]
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return list(reversed(out))
+
+
 def save_config():
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w") as f:
@@ -585,6 +617,7 @@ def wait_ssh(host, timeout=900):
 def do_update(run_id, host, snapshot=True):
     cfg = HOSTS[host]
     run = RUNS[run_id]
+    audit("update.start", host + (" (with snapshot)" if snapshot else " (no snapshot)"))
     try:
         if snapshot and PVE.get("url"):
             blockers = snapshot_blockers(host)
@@ -650,6 +683,7 @@ def do_update(run_id, host, snapshot=True):
         STATE.setdefault(host, {})["last_run"] = {
             "status": run["status"], "finished": run["finished"], "snapshot": run["snapshot"]}
         save_state()
+        audit("update." + run["status"], host)
         try:
             notify_run(host, run["status"], run["log"])
         except Exception as e:
@@ -1032,6 +1066,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"text": text, "offset": n, "status": run.get("status", "unknown")})
         elif p.path == "/api/apps":
             self._send(200, {k: v["name"] for k, v in APP_CATALOG.items()})
+        elif p.path == "/api/audit":
+            try:
+                limit = int(q.get("limit", ["200"])[0])
+            except ValueError:
+                limit = 200
+            self._send(200, {"entries": read_audit(limit)})
         elif p.path == "/api/pve/vms":
             try:
                 self._send(200, {"vms": pve_vms()})
@@ -1076,6 +1116,7 @@ class Handler(BaseHTTPRequestHandler):
             if not a.get("password") or hmac.compare_digest(given.encode(), a["password"].encode()):
                 LOGIN_FAILS.pop(ip, None)
                 prune_sessions()
+                audit("login", ip)
                 tok = secrets.token_urlsafe(24)
                 SESSIONS[tok] = time.time() + SESSION_TTL
                 cookie = (f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
@@ -1083,10 +1124,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True}, headers={"Set-Cookie": cookie})
             else:
                 login_failed(ip)
+                audit("login.fail", ip)
                 self._send(401, {"error": "wrong password"})
             return
         if p.path == "/api/logout":
             SESSIONS.pop(self._cookie(COOKIE), None)
+            audit("logout", self.client_address[0])
             self._send(200, {"ok": True},
                        headers={"Set-Cookie": f"{COOKIE}=; Path=/; HttpOnly; Max-Age=0"})
             return
@@ -1114,6 +1157,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 CONFIG["allow_cidrs"] = cidrs
             save_config()
+            audit("settings.save", f"smtp enabled={bool(s.get('enabled'))}, allow_cidrs={CONFIG.get('allow_cidrs')}")
             self._send(200, {"ok": True})
             return
         if p.path == "/api/workflows/save":
@@ -1140,12 +1184,14 @@ class Handler(BaseHTTPRequestHandler):
             wfs.append({"id": wid, "name": name, "steps": steps})
             CONFIG["workflows"] = wfs
             save_config()
+            audit("workflow.save", f"{name} ({wid})")
             self._send(200, {"ok": True, "id": wid})
             return
         if p.path == "/api/workflows/delete":
             wid = str(body.get("id") or "")
             CONFIG["workflows"] = [w for w in (CONFIG.get("workflows") or []) if w.get("id") != wid]
             save_config()
+            audit("workflow.delete", wid)
             self._send(200, {"ok": True})
             return
         if p.path == "/api/workflow/run":
@@ -1163,6 +1209,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send(409, {"error": str(e)})
                 return
+            audit("workflow.run", f"{wf.get('name')} (id={wid})")
             self._send(200, {"batch": bid, "steps": len(wf["steps"])})
             return
         if p.path == "/api/hosts/testssh":
@@ -1183,6 +1230,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": str(e)})
                 return
             save_config()
+            audit("host.save", f"{h['id']} ({h.get('ssh') or 'self'})")
             self._send(200, {"ok": True, "id": h["id"]})
             return
         if p.path == "/api/hosts/delete":
@@ -1201,6 +1249,7 @@ class Handler(BaseHTTPRequestHandler):
                 SNAP_CACHE.pop(hid, None)
             save_state()
             save_config()
+            audit("host.delete", hid)
             self._send(200, {"ok": True})
             return
         if p.path == "/api/settings/password":
@@ -1220,10 +1269,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             CONFIG["auth"] = {**a, "password": new}
             save_config()
+            audit("password.change", ip)
             self._send(200, {"ok": True})
             return
         if p.path == "/api/settings/test":
             ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True)
+            audit("mail.test", "ok" if ok else msg)
             self._send(200 if ok else 502, {"ok": ok, "msg": msg})
             return
         if p.path == "/api/batch":
@@ -1234,6 +1285,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 bid = start_batch(ids, snapshot=body.get("snapshot", True))
+                audit("batch.run", ", ".join(BATCHES[bid]["hosts"]))
                 self._send(200, {"batch": bid, "order": BATCHES[bid]["hosts"]})
             except Exception as e:
                 self._send(409, {"error": str(e)})
@@ -1267,9 +1319,11 @@ class Handler(BaseHTTPRequestHandler):
                 apps = list(dict.fromkeys(body.get("apps") or []))
                 HOSTS[hid]["apps"] = apps
                 save_config()
+                audit("host.apps", f"{hid}: {', '.join(apps) or '(none)'}")
                 self._send(200, {"ok": True, "apps": apps})
             elif action == "bootstrap":
                 ok, out = bootstrap_host(hid, body.get("password") or "")
+                audit("host.bootstrap", f"{hid}: {'ok' if ok else 'failed'}")
                 self._send(200 if ok else 400, {"ok": ok, "out": out})
             elif action == "rollback":
                 snap = body.get("snapshot") or ""
@@ -1280,6 +1334,7 @@ class Handler(BaseHTTPRequestHandler):
                 cfg = HOSTS[hid]
                 kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
                 pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{snap}/rollback")
+                audit("host.rollback", f"{hid} to {snap}")
                 self._send(200, {"ok": True})
         except Exception as e:
             print(f"request error: {e}", flush=True)

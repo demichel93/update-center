@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.7.0] - 2026-12-30
+
+### Added
+- **Audit log**: append-only JSONL at `<log_dir>/audit.jsonl` (rotates to `.1` at 1 MB) recording logins/failed logins/logouts, host save/delete/apps/bootstrap, settings and password changes, SMTP test, workflow save/delete/run, batch runs, host update start and finish (ok/failed), snapshot rollbacks. `GET /api/audit?limit=N`, header **Audit log** button opens a modal table (time, event, detail), Escape closes.
+
 ## [v0.6.1] - 2026-12-30
 
 ### Added

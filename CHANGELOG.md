@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.9] - 2026-12-30
+
+### Added
+- Network access lock: `allow_cidrs` (list of CIDR ranges) restricts the whole dashboard (pages, login, API) to those networks; empty = allow all. Editable in the Settings panel; the server refuses to save a list that would exclude the saving client's own IP.
+
 ## [v0.1.8] - 2026-12-30
 
 ### Added

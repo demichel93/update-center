@@ -77,6 +77,13 @@
         <label><input type="checkbox" id="sm_n_batch"> batch summary</label>
       </div>
     </div>
+    <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
+      <b>Network access lock</b>
+      <div class="dim" style="font-size:12px; margin:4px 0 6px">
+        Only these networks may open the dashboard (CIDR, comma separated). Empty = everyone allowed. Your IP: <span id="sm_client" class="mono"></span>
+      </div>
+      <input id="sm_cidrs" style="width:100%" placeholder="192.168.100.0/24, 10.0.0.0/8">
+    </div>
     <div style="margin-top:12px; display:flex; gap:8px">
       <button class="primary" onclick="saveSettings(true)">Save & send test</button>
       <button onclick="saveSettings(false)">Save</button>
@@ -192,6 +199,8 @@ async function toggleSettings() {
       $("sm_n_ok").checked = n.includes("ok");
       $("sm_n_failed").checked = n.includes("failed");
       $("sm_n_batch").checked = n.includes("batch");
+      $("sm_cidrs").value = (r.allow_cidrs || []).join(", ");
+      $("sm_client").textContent = r.client_ip || "";
     } catch (e) { toast(e.message) }
   } else el.style.display = "none";
 }
@@ -207,7 +216,8 @@ async function saveSettings(test) {
     from: $("sm_from").value.trim(), to: $("sm_to").value.trim(), notify
   };
   try {
-    await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({smtp})});
+    await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({smtp, allow_cidrs: $("sm_cidrs").value.trim()})});
     $("sm_msg").textContent = "saved";
     if (test) {
       $("sm_msg").textContent = "sending test…";

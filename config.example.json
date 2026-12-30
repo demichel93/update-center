@@ -4,6 +4,7 @@
   "ssh_key": "/etc/update-center/id_ed25519",
   "ssh_user": "root",
   "log_dir": "/var/lib/update-center/logs",
+  "allow_cidrs": ["192.168.100.0/24"],
   "smtp": {
     "enabled": false,
     "host": "smtp.gmail.com",

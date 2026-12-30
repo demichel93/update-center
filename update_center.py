@@ -4,6 +4,7 @@
 Stdlib only. Runs in an LXC, ssh's into VMs, snapshots via Proxmox API.
 """
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -45,6 +46,36 @@ def save_state():
         tmp = STATE_FILE + ".tmp"
         json.dump(STATE, open(tmp, "w"), indent=1, sort_keys=True)
         os.replace(tmp, STATE_FILE)
+
+
+def parse_cidrs(items):
+    out = []
+    if isinstance(items, str):
+        items = [x.strip() for x in items.replace("\n", ",").split(",")]
+    for x in items or []:
+        x = str(x).strip()
+        if not x:
+            continue
+        net = ipaddress.ip_network(x, strict=False)
+        out.append(str(net))
+    return out
+
+
+def ip_allowed(ip):
+    cidrs = CONFIG.get("allow_cidrs") or []
+    if not cidrs:
+        return True
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    for c in cidrs:
+        try:
+            if addr in ipaddress.ip_network(c, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def save_config():
@@ -586,6 +617,13 @@ class Handler(BaseHTTPRequestHandler):
     def _auth(self):
         return self._authed()
 
+    def _ip_ok(self):
+        if ip_allowed(self.client_address[0]):
+            return True
+        self._send(403, "<h1>403 Forbidden</h1><p>update-center is restricted to allowed networks.</p>",
+                   "text/html; charset=utf-8")
+        return False
+
     def _send(self, code, body, ctype="application/json", headers=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
@@ -617,6 +655,8 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def do_GET(self):
+        if not self._ip_ok():
+            return
         p = urllib.parse.urlparse(self.path)
         if not self._authed():
             if p.path in ("/", "/index.html"):
@@ -642,11 +682,15 @@ class Handler(BaseHTTPRequestHandler):
         elif p.path == "/api/settings":
             s = dict(CONFIG.get("smtp") or {})
             has_pw = bool(s.pop("password", ""))
-            self._send(200, {"smtp": s, "has_password": has_pw})
+            self._send(200, {"smtp": s, "has_password": has_pw,
+                             "allow_cidrs": CONFIG.get("allow_cidrs", []),
+                             "client_ip": self.client_address[0]})
         else:
             self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        if not self._ip_ok():
+            return
         p = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0) or 0)
         body = json.loads(self.rfile.read(length) or b"{}") if length else {}
@@ -677,6 +721,17 @@ class Handler(BaseHTTPRequestHandler):
                 s["to"] = [x.strip() for x in s["to"].split(",") if x.strip()]
             s.setdefault("notify", ["ok", "failed"])
             CONFIG["smtp"] = s
+            if "allow_cidrs" in body:
+                try:
+                    cidrs = parse_cidrs(body.get("allow_cidrs") or [])
+                except ValueError as e:
+                    self._send(400, {"error": f"invalid CIDR: {e}"})
+                    return
+                client = ipaddress.ip_address(self.client_address[0])
+                if cidrs and not any(client in ipaddress.ip_network(c, strict=False) for c in cidrs):
+                    self._send(400, {"error": f"your current IP {client} would be locked out; add it or its subnet first"})
+                    return
+                CONFIG["allow_cidrs"] = cidrs
             save_config()
             self._send(200, {"ok": True})
             return

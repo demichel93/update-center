@@ -783,10 +783,10 @@ function wfRenderList() {
 }
 function wfStepRow(host, action) {
   const d = document.createElement("div");
-  d.style.cssText = "display:flex; gap:6px; margin:4px 0; align-items:center";
+  d.style.cssText = "display:flex; gap:6px; margin:4px 0; align-items:center; flex-wrap:wrap";
   d.innerHTML = `<select class="wf_host" style="flex:1">${(STATE.hosts || []).map(h =>
       `<option value="${esc(h.id)}" ${h.id === host ? "selected" : ""}>${esc(h.name)} (${esc(h.id)})</option>`).join("")}</select>
-    <select class="wf_act">${Object.entries(WF_ACTIONS).map(([k, v]) =>
+    <select class="wf_act" style="min-width:0; max-width:100%">${Object.entries(WF_ACTIONS).map(([k, v]) =>
       `<option value="${k}" ${k === action ? "selected" : ""}>${v}</option>`).join("")}</select>
     <button onclick="this.parentNode.remove()" title="remove step">✕</button>`;
   $("wf_steps").appendChild(d);

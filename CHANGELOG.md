@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.14.2] - 2026-12-30
+
+### Fixed
+- Workflow step rows overflowed the modal on phones (action select cut off); they now wrap onto a second line.
+
+### Verified
+- Python compile, no unused functions, no duplicate ids, JS syntax, unslop detector 0, `impeccable measure align` 0 findings, dependency batch test, live smoke (state, workflow save validation), phone screenshot of the schedule editor checked (no horizontal overflow).
+
 ## [v0.14.1] - 2026-12-30
 
 ### Changed

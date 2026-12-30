@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.6] - 2026-12-30
+
+### Fixed
+- Fluxer detection/update now uses a login shell for the fluxer user (`su - fluxer -c ...`), so tools on the user's PATH are found.
+
 ## [v0.10.5] - 2026-12-30
 
 ### Fixed

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.14.0] - 2026-12-30
+
+### Added
+- Workflow schedules: the workflow editor has a 5-field cron field + **enabled** checkbox; a background thread runs matching workflows once per minute; schedules are validated on save and shown as a ⏱ pill in the workflow list.
+
+### Verified
+- cron matcher (weekday, step, list, invalid specs), workflow save validation, JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.13.0] - 2026-12-30
 
 ### Added

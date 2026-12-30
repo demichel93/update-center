@@ -179,6 +179,11 @@
         <label>Workflow name<br><input id="wf_name" style="width:100%" placeholder="NFS host: update dependants, power off, update main, power back on"></label>
         <div id="wf_steps" style="margin-top:8px"></div>
         <button onclick="wfAddStep()">+ Add step</button>
+        <div style="display:grid; grid-template-columns:1fr auto; gap:8px 12px; margin-top:10px; align-items:end">
+          <label>Schedule (cron: minute hour day month weekday, e.g. <span class="mono">0 3 * * 0</span> = Sundays 03:00)<br>
+            <input id="wf_sched" style="width:100%" placeholder="0 3 * * 0"></label>
+          <label style="white-space:nowrap"><input type="checkbox" id="wf_sched_on"> enabled</label>
+        </div>
         <div style="display:flex; gap:8px; margin-top:10px">
           <button class="primary" onclick="wfSave()">Save workflow</button>
           <button onclick="wfEditClose()">Cancel</button>
@@ -750,7 +755,7 @@ function wfClose() { $("wfmodal").style.display = "none"; }
 function wfRenderList() {
   const wfs = STATE.workflows || [];
   $("wf_list").innerHTML = wfs.map(w => `<div style="display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line)">
-    <div style="flex:1"><b>${esc(w.name)}</b><div class="dim" style="font-size:12px">${esc(w.steps.map(s => s.host + " → " + s.action).join("; "))}</div></div>
+    <div style="flex:1"><b>${esc(w.name)}</b>${w.schedule && w.schedule_enabled ? ` <span class="pill">⏱ ${esc(w.schedule)}</span>` : ""}<div class="dim" style="font-size:12px">${esc(w.steps.map(s => s.host + " → " + s.action).join("; "))}</div></div>
     <button onclick="wfRun('${esc(w.id)}')">Run</button>
     ${w.id === "_default" ? "" : `<button onclick="wfEdit('${esc(w.id)}')">Edit</button><button class="danger" onclick="wfDelete('${esc(w.id)}')">Delete</button>`}
   </div>`).join("");
@@ -769,6 +774,7 @@ function wfNew() {
   wfEditingId = null;
   $("wf_editor").style.display = "";
   $("wf_name").value = "";
+  $("wf_sched").value = ""; $("wf_sched_on").checked = false;
   $("wf_steps").innerHTML = "";
   const first = (STATE.hosts || [])[0];
   if (first) wfStepRow(first.id, "update");
@@ -780,6 +786,8 @@ function wfEdit(id) {
   wfEditingId = id;
   $("wf_editor").style.display = "";
   $("wf_name").value = w.name;
+  $("wf_sched").value = w.schedule || "";
+  $("wf_sched_on").checked = !!w.schedule_enabled;
   $("wf_steps").innerHTML = "";
   w.steps.forEach(s => wfStepRow(s.host, s.action));
 }
@@ -792,7 +800,8 @@ function wfAddStep() {
 async function wfSave() {
   const steps = [...document.querySelectorAll("#wf_steps > div")].map(d => ({
     host: d.querySelector(".wf_host").value, action: d.querySelector(".wf_act").value}));
-  const wf = {name: $("wf_name").value.trim(), steps};
+  const wf = {name: $("wf_name").value.trim(), steps,
+    schedule: $("wf_sched").value.trim(), schedule_enabled: $("wf_sched_on").checked};
   if (wfEditingId) wf.id = wfEditingId;
   try {
     const r = await api("/api/workflows/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({workflow: wf})});

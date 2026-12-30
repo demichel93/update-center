@@ -402,6 +402,85 @@ def pve_vms():
     return sorted(out, key=lambda x: x["vmid"] or 0)
 
 
+def _cron_field(spec, lo, hi):
+    vals = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            raise ValueError("empty cron field")
+        step = 1
+        if "/" in part:
+            part, st = part.split("/", 1)
+            step = int(st)
+            if step < 1:
+                raise ValueError("bad step")
+        if part == "*":
+            a, b = lo, hi
+        elif "-" in part:
+            a, b = map(int, part.split("-", 1))
+        else:
+            a = b = int(part)
+        if a < lo or b > hi or a > b:
+            raise ValueError("out of range")
+        vals.update(range(a, b + 1, step))
+    if not vals:
+        raise ValueError("empty field")
+    return vals
+
+
+def cron_match(spec, t):
+    """5-field cron (minute hour day month dow). Raises ValueError on bad spec."""
+    parts = str(spec).split()
+    if len(parts) != 5:
+        raise ValueError("cron must have 5 fields: minute hour day month weekday")
+    mi = _cron_field(parts[0], 0, 59)
+    hh = _cron_field(parts[1], 0, 23)
+    dom = _cron_field(parts[2], 1, 31)
+    mon = _cron_field(parts[3], 1, 12)
+    dow = {d % 7 for d in _cron_field(parts[4], 0, 7)}
+    if t.tm_min not in mi or t.tm_hour not in hh or t.tm_mon not in mon:
+        return False
+    d_ok = t.tm_mday in dom
+    w_ok = ((t.tm_wday + 1) % 7) in dow
+    if parts[2] == "*" and parts[4] == "*":
+        return True
+    if parts[2] == "*":
+        return w_ok
+    if parts[4] == "*":
+        return d_ok
+    return d_ok or w_ok
+
+
+_SCHED_FIRED = {}
+
+
+def scheduler_loop():
+    """Run scheduled workflows once per matching minute."""
+    while True:
+        try:
+            now = time.localtime()
+            key = time.strftime("%Y%m%d%H%M", now)
+            for w in CONFIG.get("workflows") or []:
+                if not w.get("schedule_enabled") or not w.get("schedule"):
+                    continue
+                try:
+                    if not cron_match(w["schedule"], now):
+                        continue
+                except ValueError:
+                    continue
+                if _SCHED_FIRED.get(w.get("id")) == key:
+                    continue
+                _SCHED_FIRED[w.get("id")] = key
+                try:
+                    start_workflow(w.get("steps") or [], name=w.get("name") or w.get("id"))
+                    audit("workflow.schedule", f"{w.get('name')} ({w.get('id')}) cron={w['schedule']}")
+                except Exception as e:
+                    print(f"schedule run error {w.get('id')}: {e}", flush=True)
+        except Exception as e:
+            print(f"scheduler error: {e}", flush=True)
+        time.sleep(20)
+
+
 def resolve_nodes():
     """Fix stale host node names from /cluster/resources (e.g. wizard defaults like 'pve')."""
     if not PVE.get("url") or not PVE.get("token"):
@@ -1415,8 +1494,16 @@ class Handler(BaseHTTPRequestHandler):
             if wid == "_default":
                 self._send(400, {"error": "reserved workflow id"})
                 return
+            sched = str(wf.get("schedule") or "").strip()[:60]
+            if sched:
+                try:
+                    cron_match(sched, time.localtime())
+                except ValueError as e:
+                    self._send(400, {"error": f"invalid schedule: {e}"})
+                    return
             wfs = [w for w in (CONFIG.get("workflows") or []) if w.get("id") != wid]
-            wfs.append({"id": wid, "name": name, "steps": steps})
+            wfs.append({"id": wid, "name": name, "steps": steps, "schedule": sched,
+                        "schedule_enabled": bool(wf.get("schedule_enabled")) and bool(sched)})
             CONFIG["workflows"] = wfs
             save_config()
             audit("workflow.save", f"{name} ({wid})")
@@ -1651,6 +1738,7 @@ if __name__ == "__main__":
         except OSError:
             pass
     threading.Thread(target=snapshot_refresher, daemon=True).start()
+    threading.Thread(target=scheduler_loop, daemon=True).start()
     fixed = normalize_pve_url(PVE.get("url", ""))
     if PVE.get("url") and fixed != PVE.get("url"):
         PVE["url"] = fixed

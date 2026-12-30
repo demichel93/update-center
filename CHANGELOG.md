@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.5] - 2026-12-30
+
+### Changed
+- Dashboard layout: snapshot buttons truncated to one line, table scrolls horizontally with a sticky Actions column, so the controls stay visible on narrow windows.
+
 ## [v0.1.4] - 2026-12-30
 
 ### Added

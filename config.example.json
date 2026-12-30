@@ -1,0 +1,46 @@
+{
+  "listen_port": 8088,
+  "auth": { "user": "admin", "password": "CHANGE-ME" },
+  "ssh_key": "/etc/update-center/id_ed25519",
+  "ssh_user": "root",
+  "log_dir": "/var/lib/update-center/logs",
+  "pve": {
+    "url": "https://192.168.100.10:8006",
+    "token": "root@pam!update-center=PUT-TOKEN-SECRET-HERE",
+    "verify_tls": false,
+    "snapshot_prefix": "pre-update",
+    "keep_snapshots": 2
+  },
+  "hosts": [
+    {
+      "id": "zabbix",
+      "name": "Zabbix appliance",
+      "vmid": 105,
+      "node": "pve",
+      "ssh": "192.168.100.191",
+      "os": "alma",
+      "allow_reboot": true,
+      "exclude_pkgs": "zabbix*",
+      "postboot": ["mysqld", "zabbix-server"],
+      "verify_services": ["zabbix-server"]
+    },
+    {
+      "id": "debian1",
+      "name": "Debian VM",
+      "vmid": 101,
+      "node": "pve",
+      "ssh": "192.168.100.50",
+      "os": "debian",
+      "allow_reboot": true
+    },
+    {
+      "id": "gfxc",
+      "name": "VM with GPU passthrough (no snapshots)",
+      "vmid": 110,
+      "node": "pve",
+      "ssh": "192.168.100.60",
+      "os": "debian",
+      "allow_reboot": true
+    }
+  ]
+}

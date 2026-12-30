@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>update-center</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171b22; --panel2:#1e242d; --line:#2a323d; --txt:#d7dde5; --dim:#8a96a5;
+          --ok:#3ecf8e; --warn:#f0b429; --bad:#ef596f; --acc:#4a9eff; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel) }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.3px }
+  header .sp { flex:1 }
+  header .meta { color:var(--dim); font-size:12px }
+  main { padding:18px 20px; max-width:1500px; margin:0 auto }
+  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden }
+  th, td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:var(--dim); background:var(--panel2) }
+  tr:last-child td { border-bottom:none }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; border:1px solid var(--line); background:var(--panel2); white-space:nowrap }
+  .ok { color:var(--ok); border-color:#1f5c43 } .warn { color:var(--warn); border-color:#5c4a17 } .bad { color:var(--bad); border-color:#632735 }
+  .dim { color:var(--dim) } .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px }
+  button { background:var(--panel2); color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:6px 10px; cursor:pointer; font-size:12px }
+  button:hover { border-color:var(--acc); color:#fff }
+  button.primary { background:#1d3a57; border-color:#2a5b8a }
+  button.danger { background:#3b1c22; border-color:#6b2a34 }
+  button:disabled { opacity:.45; cursor:default }
+  .actions { display:flex; gap:6px; flex-wrap:wrap }
+  details { margin-top:18px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px }
+  summary { cursor:pointer; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.6px }
+  #log { background:#0a0c10; border:1px solid var(--line); border-radius:6px; padding:10px; height:340px; overflow:auto;
+         white-space:pre-wrap; font-family:ui-monospace,Menlo,monospace; font-size:12px; margin-top:8px }
+  .snaps { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px }
+  .toast { position:fixed; right:18px; bottom:18px; background:var(--panel2); border:1px solid var(--line); padding:10px 14px; border-radius:8px; display:none; max-width:420px; z-index:10 }
+</style>
+</head>
+<body>
+<header>
+  <h1>update-center</h1>
+  <span class="pill" id="pvepill">pve: …</span>
+  <div class="sp"></div>
+  <span class="meta" id="stamp"></span>
+  <button onclick="refreshAll()">Refresh all</button>
+</header>
+<main>
+  <table>
+    <thead><tr>
+      <th>Host</th><th>VM</th><th>Status</th><th>Updates</th><th>Reboot</th><th>Stacks</th>
+      <th>Last run</th><th>Snapshots</th><th>Actions</th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="9" class="dim">loading…</td></tr></tbody>
+  </table>
+  <details open>
+    <summary>Run log <span id="logrun" class="dim"></span></summary>
+    <div id="log"></div>
+  </details>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+let STATE = null, currentRun = null, logOffset = 0, logStatus = "";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ago = t => { if (!t) return "–"; const s = Math.max(0, Date.now()/1000 - t); if (s < 90) return `${Math.round(s)}s ago`;
+  if (s < 5400) return `${Math.round(s/60)}m ago`; if (s < 172800) return `${Math.round(s/3600)}h ago`; return `${Math.round(s/86400)}d ago` };
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 4000); }
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) { let e = ""; try { e = (await r.json()).error } catch {} throw new Error(e || r.statusText) }
+  return r.json();
+}
+
+function pill(text, cls) { return `<span class="pill ${cls || ""}">${esc(text)}</span>` }
+
+function render() {
+  if (!STATE) return;
+  $("pvepill").textContent = "pve: " + (STATE.pve ? "connected" : "not configured");
+  $("pvepill").className = "pill " + (STATE.pve ? "ok" : "warn");
+  $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
+  const running = STATE.runs.find(r => r.status === "running");
+  $("rows").innerHTML = STATE.hosts.map(h => {
+    const p = h.probe || {};
+    const st = !h.probe ? pill("unknown", "dim")
+      : (p.reachable ? pill("online", "ok") : pill("unreachable", "bad"));
+    const upd = !p.reachable ? "–" : (p.pending > 0 ? pill(p.pending + " pending", "warn") : pill("up to date", "ok"));
+    const reb = !p.reachable ? "–" : (String(p.reboot) === "1" ? pill("reboot needed", "warn") : pill("no", "dim"));
+    const stacks = !p.reachable ? "–" : (p.stacks ?? 0);
+    const snaps = (h.snapshots || []).map(s => `<button onclick="rollback('${esc(h.id)}','${esc(s)}')" title="rollback to ${esc(s)}">${esc(s)}</button>`).join("") || `<span class="dim">–</span>`;
+    const btn = (action, label, cls, extra) => `<button class="${cls||""}" onclick="${action}('${esc(h.id)}'${extra||""})" ${running ? "disabled" : ""}>${label}</button>`;
+    return `<tr>
+      <td><b>${esc(h.name)}</b><div class="dim mono">${esc(h.ssh)}</div></td>
+      <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
+      <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
+      <td>${ago(p.lastrun || (p.la !== undefined ? Number(p.la) : 0))}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
+      <td><div class="snaps">${snaps}</div></td>
+      <td><div class="actions">
+        ${btn("probeHost", "Check", "", "")}
+        ${btn("updateHost", "Update", "primary", "")}
+        ${btn("updateHostNoSnap", "Update, no snapshot", "", "")}
+        ${btn("installScript", "Push script", "", "")}
+      </div></td>
+    </tr>`;
+  }).join("");
+  if (running) { currentRun = running; followLog(); }
+  else if (currentRun && !running && logStatus !== "done") { followLog(true); }
+}
+
+async function refreshAll() {
+  try { STATE = await api("/api/state"); render(); } catch (e) { toast("state: " + e.message) }
+}
+
+async function probeHost(id) { try { await api(`/api/hosts/${id}/probe`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); await refreshAll(); } catch(e) { toast(e.message) } }
+async function installScript(id) { try { const r = await api(`/api/hosts/${id}/install`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); toast(r.rc === 0 ? "script installed" : "install failed: " + r.out.slice(-120)); } catch(e) { toast(e.message) } }
+async function updateHost(id, snapshot = true) {
+  try { const r = await api(`/api/hosts/${id}/update`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({snapshot})});
+    currentRun = {host: id, status: "running"}; logOffset = 0; logStatus = ""; $("log").textContent = ""; followLog(); await refreshAll();
+  } catch(e) { toast(e.message) }
+}
+async function updateHostNoSnap(id) { return updateHost(id, false) }
+async function rollback(id, snap) {
+  if (!confirm(`Rollback ${id} to snapshot ${snap}?`)) return;
+  try { await api(`/api/hosts/${id}/rollback`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({snapshot: snap})}); toast("rollback started") } catch(e) { toast(e.message) }
+}
+
+let logTimer = null;
+function followLog(once) {
+  if (!currentRun) return;
+  clearTimeout(logTimer);
+  const id = currentRun.host;
+  api(`/api/log?run=${encodeURIComponent(currentRun.id || "")}&offset=${logOffset}`).catch(() => ({text:"", offset:logOffset, status:"unknown"}))
+    .then(r => {
+      if (r.text) { const el = $("log"); el.textContent += r.text; el.scrollTop = el.scrollHeight; }
+      logOffset = r.offset || logOffset;
+      $("logrun") && ($("logrun").textContent = "");
+      logStatus = r.status === "running" ? "" : "done";
+      if (!once) logTimer = setTimeout(() => followLog(false), 1200);
+    });
+}
+
+refreshAll();
+setInterval(refreshAll, 8000);
+</script>
+</body>
+</html>

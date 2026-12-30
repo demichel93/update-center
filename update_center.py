@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""update-center: small self-hosted dashboard for OS + docker updates on Proxmox VMs.
+
+Stdlib only. Runs in an LXC, ssh's into VMs, snapshots via Proxmox API.
+"""
+import base64
+import json
+import os
+import re
+import ssl
+import subprocess
+import threading
+import time
+import urllib.request
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG = json.load(open(os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "config.json"))))
+LOG_DIR = CONFIG.get("log_dir", "/var/lib/update-center/logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+
+SSH_KEY = CONFIG.get("ssh_key", "")
+SSH_USER = CONFIG.get("ssh_user", "root")
+HOSTS = {h["id"]: h for h in CONFIG.get("hosts", [])}
+PVE = CONFIG.get("pve") or {}
+RUNS = {}  # id -> dict(status, log, host, started, finished, snapshot)
+RUNS_LOCK = threading.Lock()
+STATE_FILE = os.path.join(LOG_DIR, "state.json")
+STATE = json.load(open(STATE_FILE)) if os.path.exists(STATE_FILE) else {}
+STATE_LOCK = threading.Lock()
+
+
+def save_state():
+    with STATE_LOCK:
+        tmp = STATE_FILE + ".tmp"
+        json.dump(STATE, open(tmp, "w"), indent=1, sort_keys=True)
+        os.replace(tmp, STATE_FILE)
+
+
+# ---------------------------------------------------------------- ssh
+
+def ssh_exec(host, command, timeout=3600):
+    cfg = HOSTS[host]
+    args = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{cfg['ssh']}", command]
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout + p.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "ssh timeout"
+
+
+# ---------------------------------------------------------------- proxmox api
+
+def pve_api(method, path, params=None):
+    if not PVE.get("url") or not PVE.get("token"):
+        raise RuntimeError("proxmox not configured")
+    url = PVE["url"].rstrip("/") + "/api2/json" + path
+    data = urllib.parse.urlencode(params or {}).encode() if method in ("POST", "DELETE") else None
+    if data and method == "GET":
+        url += "?" + data.decode()
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", "PVEAPIToken=" + PVE["token"])
+    ctx = None
+    if not PVE.get("verify_tls", False):
+        ctx = ssl._create_unverified_context()
+    with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+        return json.loads(r.read().decode()).get("data")
+
+
+def vm_config(host):
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    return pve_api("GET", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/config") or {}
+
+
+def snapshot_blockers(host):
+    """Return reasons why this VM cannot be snapshotted (pci passthrough / rdm)."""
+    cfg = HOSTS[host]
+    if not cfg.get("vmid"):
+        return ["no vmid configured"]
+    try:
+        conf = vm_config(host)
+    except Exception as e:
+        return [f"pve config read failed: {e}"]
+    blockers = []
+    for k, v in conf.items():
+        if re.match(r"^(hostpci|usb)\d+$", k):
+            blockers.append(f"{k}={v}")
+        if re.match(r"^(scsi|sata|ide|virtio|rootfs|mp)\d+$", k) and ("/dev/" in str(v)):
+            blockers.append(f"{k}={v} (rdm)")
+    return blockers
+
+
+def snapshots(host):
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    try:
+        snaps = pve_api("GET", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot") or []
+    except Exception:
+        return []
+    prefix = PVE.get("snapshot_prefix", "pre-update")
+    return [s for s in snaps if s.get("name", "").startswith(prefix)]
+
+
+def take_snapshot(host, run_id):
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    name = f"{PVE.get('snapshot_prefix','pre-update')}-{time.strftime('%Y%m%d-%H%M%S')}"
+    pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot",
+            {"snapname": name, "description": f"update-center run {run_id}"})
+    # prune old snapshots beyond keep
+    keep = int(PVE.get("keep_snapshots", 2))
+    for s in sorted(snapshots(host), key=lambda x: x.get("snaptime", 0), reverse=True)[keep:]:
+        pve_api("DELETE", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{s['name']}")
+    return name
+
+
+# ---------------------------------------------------------------- host script
+
+AUTO_UPDATE_SH = r"""#!/bin/bash
+# managed by update-center - daily OS + docker compose updates
+set -uo pipefail
+STATE=/var/lib/auto-update; mkdir -p "$STATE"
+ALLOW_REBOOT=${ALLOW_REBOOT:-1}
+RECREATE=${RECREATE:-1}
+EXCLUDE_PKGS=${EXCLUDE_PKGS:-}
+log() { echo "[$(date -Is)] $*"; }
+
+log "OS update starting"
+if command -v apt-get >/dev/null; then
+  DEBIAN_FRONTEND=noninteractive apt-get -q update
+  DEBIAN_FRONTEND=noninteractive apt-get -qy -o Dpkg::Options::=--force-confold upgrade
+  [ -e /var/run/reboot-required ] && REBOOT_NEEDED=1 || REBOOT_NEEDED=0
+elif command -v dnf >/dev/null; then
+  if [ -n "$EXCLUDE_PKGS" ]; then dnf -qy upgrade --exclude="$EXCLUDE_PKGS"; else dnf -qy upgrade; fi
+  needs-restarting -r >/dev/null 2>&1 && REBOOT_NEEDED=0 || REBOOT_NEEDED=1
+elif command -v zypper >/dev/null; then
+  zypper -q --non-interactive refresh
+  zypper -q --non-interactive update
+  zypper -q needs-rebooting >/dev/null 2>&1 && REBOOT_NEEDED=1 || REBOOT_NEEDED=0
+else
+  log "no supported package manager"; REBOOT_NEEDED=0
+fi
+
+if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
+  mapfile -t STACKS < <(
+    docker ps -aq --filter label=com.docker.compose.project 2>/dev/null | while read -r c; do
+      docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$c"
+    done | sort -u)
+  for row in "${STACKS[@]}"; do
+    IFS=$'\t' read -r proj dir files <<< "$row"
+    [ -n "${proj:-}" ] || continue
+    IFS=, read -ra farr <<< "$files"
+    skip=0; for f in "${farr[@]}"; do grep -qiE 'autoupdate:[[:space:]]*"?false' "$f" && skip=1; done
+    [ "$skip" = 1 ] && { log "skip $proj (autoupdate:false)"; continue; }
+    opts=(); for f in "${farr[@]}"; do opts+=(-f "$f"); done
+    log "stack $proj: pull"
+    if docker compose -p "$proj" --project-directory "$dir" "${opts[@]}" pull; then
+      if [ "$RECREATE" = 1 ]; then docker compose -p "$proj" --project-directory "$dir" "${opts[@]}" down || true; fi
+      docker compose -p "$proj" --project-directory "$dir" "${opts[@]}" up -d --remove-orphans --wait || log "FAILED stack $proj"
+    else
+      log "FAILED pull $proj"
+    fi
+  done
+fi
+
+date +%s > "$STATE/lastrun"
+if [ "$REBOOT_NEEDED" = 1 ] && [ "$ALLOW_REBOOT" = 1 ]; then
+  log "reboot required, rebooting"; touch "$STATE/reboot-pending"; sync; systemctl reboot
+else
+  log "done (reboot needed=$REBOOT_NEEDED allowed=$ALLOW_REBOOT)"
+fi
+"""
+
+PROBE_SH = r"""
+if command -v apt-get >/dev/null; then OS=debian
+  apt-get -qq update >/dev/null 2>&1
+  P=$(apt list --upgradable 2>/dev/null | grep -c upgradable)
+  [ -e /var/run/reboot-required ] && R=1 || R=0
+elif command -v dnf >/dev/null; then OS=alma
+  P=$(dnf -q check-update 2>/dev/null | grep -cE '^[a-z0-9]')
+  needs-restarting -r >/dev/null 2>&1 && R=0 || R=1
+elif command -v zypper >/dev/null; then OS=suse
+  zypper -q --non-interactive refresh >/dev/null 2>&1
+  P=$(zypper -q list-updates 2>/dev/null | grep -c '|')
+  zypper -q needs-rebooting >/dev/null 2>&1 && R=1 || R=0
+else OS=unknown P=0 R=0; fi
+D=$(command -v docker >/dev/null && docker ps -aq --filter label=com.docker.compose.project 2>/dev/null | xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null | sort -u | wc -l || echo 0)
+U=$(cat /var/lib/auto-update/lastrun 2>/dev/null || echo 0)
+echo "OS=$OS;PENDING=$P;REBOOT=$R;STACKS=$D;LASTRUN=$U"
+"""
+
+
+def install_script(host):
+    payload = base64.b64encode(AUTO_UPDATE_SH.encode()).decode()
+    cmd = (f"echo {payload} | base64 -d > /usr/local/sbin/auto-update.sh && "
+           "chmod 755 /usr/local/sbin/auto-update.sh && echo installed")
+    return ssh_exec(host, cmd, timeout=60)
+
+
+# ---------------------------------------------------------------- probe
+
+def probe(host):
+    # send probe over stdin so quoting is not an issue
+    proc = subprocess.run(
+        ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+         "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}", "bash -s"],
+        input=PROBE_SH, capture_output=True, text=True, timeout=120)
+    info = {"reachable": proc.returncode == 0, "ts": time.time(), "error": ""}
+    if proc.returncode != 0:
+        info["error"] = (proc.stdout + proc.stderr).strip()[-300:]
+    else:
+        line = [l for l in proc.stdout.splitlines() if l.startswith("OS=")]
+        if line:
+            for kv in line[-1].split(";"):
+                k, _, v = kv.partition("=")
+                info[k.lower()] = v.strip()
+            info["pending"] = int(info.get("pending", 0) or 0)
+            info["stacks"] = int(info.get("stacks", 0) or 0)
+    with STATE_LOCK:
+        STATE.setdefault(host, {})["probe"] = info
+    save_state()
+    return info
+
+
+# ---------------------------------------------------------------- update run
+
+def log_append(run_id, line):
+    with RUNS_LOCK:
+        RUNS[run_id]["log"].append(line)
+    with open(os.path.join(LOG_DIR, f"run-{run_id}.log"), "a") as f:
+        f.write(line + "\n")
+
+
+def wait_ssh(host, timeout=900):
+    end = time.time() + timeout
+    while time.time() < end:
+        rc, _ = ssh_exec(host, "true", timeout=15)
+        if rc == 0:
+            return True
+        time.sleep(10)
+    return False
+
+
+def do_update(run_id, host, snapshot=True):
+    cfg = HOSTS[host]
+    run = RUNS[run_id]
+    try:
+        if snapshot and PVE.get("url"):
+            blockers = snapshot_blockers(host)
+            if blockers:
+                log_append(run_id, f"snapshot skipped: {'; '.join(blockers)}")
+                run["snapshot"] = "skipped"
+            else:
+                log_append(run_id, "creating proxmox snapshot...")
+                try:
+                    run["snapshot"] = take_snapshot(host, run_id)
+                    log_append(run_id, f"snapshot {run['snapshot']} created")
+                except Exception as e:
+                    run["snapshot"] = "failed"
+                    log_append(run_id, f"snapshot failed: {e}")
+        rc, out = install_script(host)
+        log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
+
+        env = [f"ALLOW_REBOOT={1 if cfg.get('allow_reboot', True) else 0}"]
+        if cfg.get("exclude_pkgs"):
+            env.append(f"EXCLUDE_PKGS={cfg['exclude_pkgs']}")
+        if "recreate" in cfg:
+            env.append(f"RECREATE={cfg['recreate']}")
+        log_append(run_id, "running update script")
+        proc = subprocess.Popen(
+            ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+             "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{cfg['ssh']}",
+             " ".join(env) + " /usr/local/sbin/auto-update.sh"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for line in proc.stdout:
+            log_append(run_id, line.rstrip())
+        proc.wait()
+        log_append(run_id, f"script exited rc={proc.returncode}")
+
+        # reboot drops the ssh connection: wait for the VM to come back
+        log_append(run_id, "waiting for host to be reachable...")
+        if not wait_ssh(host):
+            raise RuntimeError("host unreachable after update/reboot (15 min)")
+        rc, out = ssh_exec(host, "true", timeout=30)
+        log_append(run_id, "host reachable")
+        for svc in cfg.get("postboot", []):
+            rc, out = ssh_exec(host, f"systemctl start {svc}; systemctl is-active {svc}", timeout=120)
+            log_append(run_id, f"service {svc}: {out.strip()}")
+        for svc in cfg.get("verify_services", []):
+            rc, out = ssh_exec(host, f"systemctl is-active {svc}", timeout=60)
+            log_append(run_id, f"verify {svc}: {out.strip()}")
+            if out.strip() != "active":
+                raise RuntimeError(f"service {svc} not active")
+        probe(host)
+        run["status"] = "ok"
+    except Exception as e:
+        log_append(run_id, f"ERROR: {e}")
+        run["status"] = "failed"
+    finally:
+        run["finished"] = time.time()
+        with RUNS_LOCK:
+            RUN_STORE[run_id]["status"] = run["status"]
+            RUN_STORE[run_id]["finished"] = run["finished"]
+        STATE.setdefault(host, {})["last_run"] = {
+            "status": run["status"], "finished": run["finished"], "snapshot": run["snapshot"]}
+        save_state()
+
+
+RUN_STORE = {}
+
+
+def start_update(host, snapshot=True):
+    with RUNS_LOCK:
+        run_id = str(int(time.time() * 1000))
+        RUNS[run_id] = {"host": host, "status": "running", "log": [], "started": time.time(),
+                        "finished": None, "snapshot": None}
+        RUN_STORE[run_id] = {"id": run_id, "host": host, "status": "running", "started": RUNS[run_id]["started"],
+                             "finished": None, "snapshot": None}
+    t = threading.Thread(target=do_update, args=(run_id, host, snapshot), daemon=True)
+    t.start()
+    return run_id
+
+
+def run_log(run_id, offset=0):
+    path = os.path.join(LOG_DIR, f"run-{run_id}.log")
+    if not os.path.exists(path):
+        lines = RUNS.get(run_id, {}).get("log", [])
+        return "".join(l + "\n" for l in lines[offset:]), len(lines)
+    with open(path) as f:
+        lines = f.read().splitlines()
+    return "\n".join(lines[offset:]) + ("\n" if len(lines) > offset else ""), len(lines)
+
+
+# ---------------------------------------------------------------- http
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *a):
+        pass
+
+    def _auth(self):
+        a = CONFIG.get("auth") or {}
+        if not a.get("password"):
+            return True
+        hdr = self.headers.get("Authorization", "")
+        if not hdr.startswith("Basic "):
+            return False
+        try:
+            u, _, p = base64.b64decode(hdr[6:]).decode().partition(":")
+        except Exception:
+            return False
+        return u == a.get("user", "admin") and p == a["password"]
+
+    def _send(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _state(self):
+        out = {"hosts": [], "runs": sorted(RUN_STORE.values(), key=lambda r: -r["started"])[:30],
+               "pve": bool(PVE.get("url"))}
+        for hid, h in HOSTS.items():
+            st = STATE.get(hid, {})
+            out["hosts"].append({
+                "id": hid, "name": h.get("name", hid), "vmid": h.get("vmid"), "node": h.get("node"),
+                "ssh": h.get("ssh"), "os": h.get("os", ""), "probe": st.get("probe"),
+                "last_run": st.get("last_run"),
+                "snapshots": [s["name"] for s in snapshots(hid)] if PVE.get("url") and h.get("vmid") else [],
+            })
+        return out
+
+    def do_GET(self):
+        if not self._auth():
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="update-center"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        p = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(p.query)
+        if p.path == "/" or p.path == "/index.html":
+            path = os.path.join(APP_DIR, "index.html")
+            self._send(200, open(path, "rb").read(), "text/html; charset=utf-8")
+        elif p.path == "/api/state":
+            self._send(200, self._state())
+        elif p.path == "/api/log":
+            run_id = q.get("run", [""])[0]
+            offset = int(q.get("offset", ["0"])[0])
+            text, n = run_log(run_id, offset)
+            run = RUN_STORE.get(run_id, {})
+            self._send(200, {"text": text, "offset": n, "status": run.get("status", "unknown")})
+        elif p.path == "/api/blockers":
+            hid = q.get("host", [""])[0]
+            self._send(200, {"blockers": snapshot_blockers(hid) if hid in HOSTS else []})
+        else:
+            self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._auth():
+            self._send(401, {"error": "auth"})
+            return
+        p = urllib.parse.urlparse(self.path)
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        m = re.match(r"^/api/hosts/([^/]+)/(probe|update|install|rollback)$", p.path)
+        if not m:
+            self._send(404, {"error": "not found"})
+            return
+        hid, action = m.groups()
+        if hid not in HOSTS:
+            self._send(404, {"error": "unknown host"})
+            return
+        try:
+            if action == "probe":
+                self._send(200, probe(hid))
+            elif action == "install":
+                rc, out = install_script(hid)
+                self._send(200, {"rc": rc, "out": out})
+            elif action == "update":
+                rid = start_update(hid, snapshot=body.get("snapshot", True))
+                self._send(200, {"run": rid})
+            elif action == "rollback":
+                snap = body.get("snapshot")
+                cfg = HOSTS[hid]
+                kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+                pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{snap}/rollback")
+                self._send(200, {"ok": True})
+        except Exception as e:
+            self._send(500, {"error": str(e)})
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("UC_PORT", CONFIG.get("listen_port", 8088)))
+    print(f"update-center listening on :{port}, hosts={list(HOSTS)}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

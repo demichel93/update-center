@@ -21,12 +21,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "config.json"))
-CONFIG = json.load(open(CONFIG_PATH))
+with open(CONFIG_PATH) as _f:
+    CONFIG = json.load(_f)
 LOG_DIR = CONFIG.get("log_dir", "/var/lib/update-center/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 try:
-    VERSION = open(os.path.join(APP_DIR, "VERSION")).read().strip()
+    with open(os.path.join(APP_DIR, "VERSION")) as _f:
+        VERSION = _f.read().strip()
 except OSError:
     VERSION = "dev"
 
@@ -39,12 +41,15 @@ RUNS_LOCK = threading.Lock()
 STATE_FILE = os.path.join(LOG_DIR, "state.json")
 STATE = json.load(open(STATE_FILE)) if os.path.exists(STATE_FILE) else {}
 STATE_LOCK = threading.Lock()
+SNAP_CACHE = {}  # host -> (expiry, snaps)
+SNAP_LOCK = threading.Lock()
 
 
 def save_state():
     with STATE_LOCK:
         tmp = STATE_FILE + ".tmp"
-        json.dump(STATE, open(tmp, "w"), indent=1, sort_keys=True)
+        with open(tmp, "w") as f:
+            json.dump(STATE, f, indent=1, sort_keys=True)
         os.replace(tmp, STATE_FILE)
 
 
@@ -83,6 +88,10 @@ def save_config():
     with open(tmp, "w") as f:
         json.dump(CONFIG, f, indent=2)
     os.replace(tmp, CONFIG_PATH)
+    try:
+        os.chmod(CONFIG_PATH, 0o600)
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------- mail
@@ -98,7 +107,7 @@ def send_mail(subject, body, force=False):
     if not host or not to:
         return False, "smtp host/recipient missing"
     msg = EmailMessage()
-    msg["Subject"] = subject
+    msg["Subject"] = subject.replace("\n", " ")[:200]
     msg["From"] = s.get("from") or s.get("user") or "update-center@localhost"
     msg["To"] = ", ".join(to)
     msg.set_content(body)
@@ -152,12 +161,14 @@ def notify_batch(batch):
 
 # ---------------------------------------------------------------- ssh
 
+def ssh_argv(host):
+    return ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}"]
+
+
 def ssh_exec(host, command, timeout=3600):
-    cfg = HOSTS[host]
-    args = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-            "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{cfg['ssh']}", command]
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(ssh_argv(host) + [command], capture_output=True, text=True, timeout=timeout)
         return p.returncode, p.stdout + p.stderr
     except subprocess.TimeoutExpired:
         return 124, "ssh timeout"
@@ -170,13 +181,9 @@ def pve_api(method, path, params=None):
         raise RuntimeError("proxmox not configured")
     url = PVE["url"].rstrip("/") + "/api2/json" + path
     data = urllib.parse.urlencode(params or {}).encode() if method in ("POST", "DELETE") else None
-    if data and method == "GET":
-        url += "?" + data.decode()
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", "PVEAPIToken=" + PVE["token"])
-    ctx = None
-    if not PVE.get("verify_tls", False):
-        ctx = ssl._create_unverified_context()
+    ctx = ssl._create_unverified_context() if not PVE.get("verify_tls", False) else None
     with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
         return json.loads(r.read().decode()).get("data")
 
@@ -205,15 +212,23 @@ def snapshot_blockers(host):
     return blockers
 
 
-def snapshots(host):
+def snapshots(host, fresh=False):
+    now = time.time()
+    with SNAP_LOCK:
+        hit = SNAP_CACHE.get(host)
+        if hit and hit[0] > now and not fresh:
+            return hit[1]
     cfg = HOSTS[host]
     kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
     try:
         snaps = pve_api("GET", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot") or []
+        prefix = PVE.get("snapshot_prefix", "pre-update")
+        snaps = [s for s in snaps if s.get("name", "").startswith(prefix)]
     except Exception:
         return []
-    prefix = PVE.get("snapshot_prefix", "pre-update")
-    return [s for s in snaps if s.get("name", "").startswith(prefix)]
+    with SNAP_LOCK:
+        SNAP_CACHE[host] = (now + 60, snaps)
+    return snaps
 
 
 def take_snapshot(host, run_id):
@@ -224,7 +239,7 @@ def take_snapshot(host, run_id):
             {"snapname": name, "description": f"update-center run {run_id}"})
     # prune old snapshots beyond keep
     keep = int(PVE.get("keep_snapshots", 2))
-    for s in sorted(snapshots(host), key=lambda x: x.get("snaptime", 0), reverse=True)[keep:]:
+    for s in sorted(snapshots(host, fresh=True), key=lambda x: x.get("snaptime", 0), reverse=True)[keep:]:
         pve_api("DELETE", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{s['name']}")
     return name
 
@@ -316,10 +331,7 @@ def install_script(host):
 
 def probe(host):
     # send probe over stdin so quoting is not an issue
-    proc = subprocess.run(
-        ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-         "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}", "bash -s"],
-        input=PROBE_SH, capture_output=True, text=True, timeout=120)
+    proc = subprocess.run(ssh_argv(host) + ["bash -s"], input=PROBE_SH, capture_output=True, text=True, timeout=120)
     info = {"reachable": proc.returncode == 0, "ts": time.time(), "error": ""}
     if proc.returncode != 0:
         info["error"] = (proc.stdout + proc.stderr).strip()[-300:]
@@ -382,11 +394,8 @@ def do_update(run_id, host, snapshot=True):
         if "recreate" in cfg:
             env.append(f"RECREATE={cfg['recreate']}")
         log_append(run_id, "running update script")
-        proc = subprocess.Popen(
-            ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-             "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{cfg['ssh']}",
-             " ".join(env) + " /usr/local/sbin/auto-update.sh"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        proc = subprocess.Popen(ssh_argv(host) + [" ".join(env) + " /usr/local/sbin/auto-update.sh"],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         for line in proc.stdout:
             log_append(run_id, line.rstrip())
         proc.wait()
@@ -396,7 +405,6 @@ def do_update(run_id, host, snapshot=True):
         log_append(run_id, "waiting for host to be reachable...")
         if not wait_ssh(host):
             raise RuntimeError("host unreachable after update/reboot (15 min)")
-        rc, out = ssh_exec(host, "true", timeout=30)
         log_append(run_id, "host reachable")
         for svc in cfg.get("postboot", []):
             rc, out = ssh_exec(host, f"systemctl start {svc}; systemctl is-active {svc}", timeout=120)
@@ -542,6 +550,8 @@ def start_batch(host_ids, snapshot=True):
 
 
 def run_log(run_id, offset=0):
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id or ""):
+        return "", 0
     path = os.path.join(LOG_DIR, f"run-{run_id}.log")
     if not os.path.exists(path):
         lines = RUNS.get(run_id, {}).get("log", [])
@@ -614,9 +624,6 @@ class Handler(BaseHTTPRequestHandler):
             return p == a["password"]
         return False
 
-    def _auth(self):
-        return self._authed()
-
     def _ip_ok(self):
         if ip_allowed(self.client_address[0]):
             return True
@@ -666,8 +673,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         q = urllib.parse.parse_qs(p.query)
         if p.path == "/" or p.path == "/index.html":
-            path = os.path.join(APP_DIR, "index.html")
-            self._send(200, open(path, "rb").read(), "text/html; charset=utf-8")
+            with open(os.path.join(APP_DIR, "index.html"), "rb") as f:
+                self._send(200, f.read(), "text/html; charset=utf-8")
         elif p.path == "/api/state":
             self._send(200, self._state())
         elif p.path == "/api/log":
@@ -766,10 +773,18 @@ class Handler(BaseHTTPRequestHandler):
                 rc, out = install_script(hid)
                 self._send(200, {"rc": rc, "out": out})
             elif action == "update":
-                rid = start_update(hid, snapshot=body.get("snapshot", True))
+                try:
+                    rid = start_update(hid, snapshot=body.get("snapshot", True))
+                except RuntimeError as e:
+                    self._send(409, {"error": str(e)})
+                    return
                 self._send(200, {"run": rid})
             elif action == "rollback":
-                snap = body.get("snapshot")
+                snap = body.get("snapshot") or ""
+                names = [s["name"] for s in snapshots(hid, fresh=True)]
+                if snap not in names:
+                    self._send(400, {"error": "unknown snapshot"})
+                    return
                 cfg = HOSTS[hid]
                 kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
                 pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{snap}/rollback")

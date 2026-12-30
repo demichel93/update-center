@@ -117,6 +117,7 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
+  if (r.status === 401 && !String(path).startsWith("/api/login")) { location.reload(); throw new Error("session expired") }
   if (!r.ok) { let e = ""; try { e = (await r.json()).error } catch {} throw new Error(e || r.statusText) }
   return r.json();
 }
@@ -130,6 +131,7 @@ function render() {
   $("pvepill").className = "pill " + (STATE.pve ? "ok" : "warn");
   $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
   const running = STATE.runs.find(r => r.status === "running");
+  const checked = new Set([...document.querySelectorAll(".sel:checked")].map(c => c.value));
   $("rows").innerHTML = STATE.hosts.map(h => {
     const p = h.probe || {};
     const st = !h.probe ? pill("unknown", "dim")
@@ -155,6 +157,7 @@ function render() {
       </div></td>
     </tr>`;
   }).join("");
+  document.querySelectorAll(".sel").forEach(c => { c.checked = checked.has(c.value) });
   if (running) { currentRun = running; followLog(); }
   else if (currentRun && !running && logStatus !== "done") { followLog(true); }
 

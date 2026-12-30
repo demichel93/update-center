@@ -2,6 +2,17 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.10] - 2026-12-30
+
+### Changed
+- Code review cleanup: shared `ssh_argv()` helper, 60 s cache for Proxmox snapshot lists (no API call per dashboard poll), `with` blocks for file I/O, removed dead code in `pve_api`/`_auth`.
+
+### Fixed
+- Rollback endpoint only accepts snapshot names that exist on the VM (previously the client-supplied name was interpolated into the API path).
+- `/api/log` rejects run ids with path characters.
+- Dashboard re-render no longer clears selected host checkboxes; expired session reloads to the login page instead of looping errors.
+- `config.json` is written 0600 (it holds the SMTP password); mail subject sanitised.
+
 ## [v0.1.9] - 2026-12-30
 
 ### Added

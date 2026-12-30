@@ -84,6 +84,11 @@
       </div>
       <input id="sm_cidrs" style="width:100%" placeholder="192.168.100.0/24, 10.0.0.0/8">
     </div>
+    <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
+      <b>SSH public key</b>
+      <div class="dim" style="font-size:12px; margin:4px 0 6px">Add this key to /root/.ssh/authorized_keys on a host, or use the <b>Setup SSH</b> button next to it.</div>
+      <input id="sm_pubkey" readonly style="width:100%; font-family:ui-monospace,Menlo,monospace; font-size:11px">
+    </div>
     <div style="margin-top:12px; display:flex; gap:8px">
       <button class="primary" onclick="saveSettings(true)">Save & send test</button>
       <button onclick="saveSettings(false)">Save</button>
@@ -99,6 +104,18 @@
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
+  <div id="bootmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
+    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:340px">
+      <b>Install SSH key on <span id="boot_host" class="mono"></span></b>
+      <p class="dim" style="font-size:12px">The root password is used for this one login only and is not stored.</p>
+      <input type="password" id="boot_pw" style="width:100%; margin-bottom:10px" placeholder="root password" onkeydown="if(event.key==='Enter')bootstrapSubmit()">
+      <div style="display:flex; gap:8px">
+        <button class="primary" onclick="bootstrapSubmit()">Install key</button>
+        <button onclick="closeBootstrap()">Cancel</button>
+      </div>
+      <div id="boot_msg" class="dim" style="margin-top:8px; font-size:12px"></div>
+    </div>
+  </div>
   <details open>
     <summary>Run log <span id="logrun" class="dim"></span></summary>
     <div id="log"></div>
@@ -154,6 +171,7 @@ function render() {
         ${btn("updateHost", "Update", "primary", "")}
         ${btn("updateHostNoSnap", "Update, no snapshot", "", "")}
         ${btn("installScript", "Push script", "", "")}
+        ${btn("bootstrapHost", "Setup SSH", "", "")}
       </div></td>
     </tr>`;
   }).join("");
@@ -204,6 +222,7 @@ async function toggleSettings() {
       $("sm_n_batch").checked = n.includes("batch");
       $("sm_cidrs").value = (r.allow_cidrs || []).join(", ");
       $("sm_client").textContent = r.client_ip || "";
+      $("sm_pubkey").value = r.pubkey || "";
     } catch (e) { toast(e.message) }
   } else el.style.display = "none";
 }
@@ -231,6 +250,30 @@ async function saveSettings(test) {
 }
 
 async function logout() { await fetch("/api/logout", {method: "POST"}); location.reload(); }
+
+let bootHost = null;
+function bootstrapHost(id) {
+  bootHost = id;
+  $("boot_host").textContent = id;
+  $("boot_pw").value = "";
+  $("boot_msg").textContent = "";
+  $("bootmodal").style.display = "flex";
+  $("boot_pw").focus();
+}
+function closeBootstrap() { $("bootmodal").style.display = "none"; bootHost = null; }
+async function bootstrapSubmit() {
+  const pw = $("boot_pw").value;
+  if (!pw) return;
+  $("boot_msg").textContent = "connecting…";
+  try {
+    await api(`/api/hosts/${encodeURIComponent(bootHost)}/bootstrap`, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: pw})});
+    toast("SSH key installed on " + bootHost);
+    const h = bootHost;
+    closeBootstrap();
+    probeHost(h);
+  } catch (e) { $("boot_msg").textContent = e.message }
+}
 
 async function refreshAll() {
   try { STATE = await api("/api/state"); render(); } catch (e) { toast("state: " + e.message) }

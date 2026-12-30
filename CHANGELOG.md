@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.11] - 2026-12-30
+
+### Added
+- **Setup SSH** button per host: one-time root password prompt installs the app's public key into `~/.ssh/authorized_keys` via password login (`SSH_ASKPASS`, password never stored or logged); keypair auto-generated on first use. Settings panel now shows the app's SSH public key.
+
 ## [v0.1.10] - 2026-12-30
 
 ### Changed

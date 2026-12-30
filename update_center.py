@@ -9,9 +9,11 @@ import json
 import os
 import re
 import secrets
+import shlex
 import smtplib
 import ssl
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.request
@@ -164,6 +166,44 @@ def notify_batch(batch):
 def ssh_argv(host):
     return ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}"]
+
+
+def ssh_public_key():
+    """Return the app's SSH public key, generating the keypair on first use."""
+    if not os.path.exists(SSH_KEY):
+        os.makedirs(os.path.dirname(SSH_KEY), exist_ok=True)
+        subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", SSH_KEY],
+                       check=True, capture_output=True)
+        os.chmod(SSH_KEY, 0o600)
+    with open(SSH_KEY + ".pub") as f:
+        return f.read().strip()
+
+
+def bootstrap_host(host, password):
+    """Install our public key on the host using a one-time password login."""
+    pub = ssh_public_key()
+    remote = ("umask 077; mkdir -p ~/.ssh; chmod 700 ~/.ssh; "
+              f"grep -qxF {shlex.quote(pub)} ~/.ssh/authorized_keys 2>/dev/null || "
+              f"printf '%s\\n' {shlex.quote(pub)} >> ~/.ssh/authorized_keys; "
+              "chmod 600 ~/.ssh/authorized_keys")
+    askpass = tempfile.NamedTemporaryFile("w", prefix="uc-askpass-", delete=False)
+    askpass.write("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(password) + "\n")
+    askpass.close()
+    os.chmod(askpass.name, 0o700)
+    env = dict(os.environ, SSH_ASKPASS=askpass.name, SSH_ASKPASS_REQUIRE="force", DISPLAY=":0")
+    argv = ["setsid", "ssh", "-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no",
+            "-o", "NumberOfPasswordPrompts=1", "-o", "ConnectTimeout=10",
+            "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}", remote]
+    try:
+        p = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
+        return p.returncode == 0, (p.stdout + p.stderr).strip()[-300:]
+    except subprocess.TimeoutExpired:
+        return False, "ssh timeout"
+    finally:
+        try:
+            os.unlink(askpass.name)
+        except OSError:
+            pass
 
 
 def ssh_exec(host, command, timeout=3600):
@@ -691,7 +731,8 @@ class Handler(BaseHTTPRequestHandler):
             has_pw = bool(s.pop("password", ""))
             self._send(200, {"smtp": s, "has_password": has_pw,
                              "allow_cidrs": CONFIG.get("allow_cidrs", []),
-                             "client_ip": self.client_address[0]})
+                             "client_ip": self.client_address[0],
+                             "pubkey": ssh_public_key()})
         else:
             self._send(404, {"error": "not found"})
 
@@ -758,7 +799,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send(409, {"error": str(e)})
             return
-        m = re.match(r"^/api/hosts/([^/]+)/(probe|update|install|rollback)$", p.path)
+        m = re.match(r"^/api/hosts/([^/]+)/(probe|update|install|rollback|bootstrap)$", p.path)
         if not m:
             self._send(404, {"error": "not found"})
             return
@@ -779,6 +820,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(409, {"error": str(e)})
                     return
                 self._send(200, {"run": rid})
+            elif action == "bootstrap":
+                ok, out = bootstrap_host(hid, body.get("password") or "")
+                self._send(200 if ok else 400, {"ok": ok, "out": out})
             elif action == "rollback":
                 snap = body.get("snapshot") or ""
                 names = [s["name"] for s in snapshots(hid, fresh=True)]

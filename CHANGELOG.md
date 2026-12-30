@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.4] - 2026-12-30
+
+### Fixed
+- Stale host `node` values (e.g. `pve` instead of `proxmox01`) made Proxmox API calls fail with "hostname lookup 'pve' failed". Hosts' node is now resolved from `/cluster/resources` at startup and after every host save, and the corrected value is written back to config.
+
+### Verified
+- Mocked cluster resources remap `pve` → `proxmox01`; Python compile.
+
 ## [v0.10.3] - 2026-12-30
 
 ### Fixed

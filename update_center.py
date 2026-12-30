@@ -330,6 +330,26 @@ def pve_vms():
     return sorted(out, key=lambda x: x["vmid"] or 0)
 
 
+def resolve_nodes():
+    """Fix stale host node names from /cluster/resources (e.g. wizard defaults like 'pve')."""
+    if not PVE.get("url") or not PVE.get("token"):
+        return
+    try:
+        items = pve_api("GET", "/cluster/resources?type=vm") or []
+    except Exception:
+        return
+    by_vmid = {it.get("vmid"): it.get("node") for it in items if it.get("vmid") and it.get("node")}
+    changed = False
+    for h in HOSTS.values():
+        if h.get("vmid"):
+            node = by_vmid.get(int(h["vmid"]))
+            if node and node != h.get("node"):
+                h["node"] = node
+                changed = True
+    if changed:
+        save_config()
+
+
 def pve_wait_task(node, upid, timeout=900):
     """Wait for a Proxmox task (UPID) to finish; raise on failure."""
     if not upid:
@@ -1343,6 +1363,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": str(e)})
                 return
             save_config()
+            resolve_nodes()
             audit("host.save", f"{h['id']} ({h.get('ssh') or 'self'})")
             self._send(200, {"ok": True, "id": h["id"]})
             return
@@ -1532,6 +1553,10 @@ if __name__ == "__main__":
         CONFIG["pve"] = PVE
         save_config()
         print(f"normalized proxmox url -> {fixed}", flush=True)
+    try:
+        resolve_nodes()
+    except Exception as e:
+        print(f"resolve_nodes: {e}", flush=True)
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     if TLS_ON:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

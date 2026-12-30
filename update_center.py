@@ -169,7 +169,40 @@ def save_config():
 
 # ---------------------------------------------------------------- mail
 
-def send_mail(subject, body, force=False):
+def _mail_style_ok():
+    return "#1f8a4c"
+
+
+def _mail_html(title, intro, rows=None, log_lines=None):
+    """Small self-contained HTML email body."""
+    def esc(t):
+        return (str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    parts = [
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2530;max-width:680px;margin:0 auto;padding:20px;background:#f5f7fa;border-radius:10px">',
+        f'<h2 style="margin:0 0 6px;font-size:18px">{esc(title)}</h2>',
+        f'<p style="margin:0 0 14px;color:#5a6877;font-size:13px">{esc(intro)}</p>',
+    ]
+    if rows:
+        parts.append('<table style="width:100%;border-collapse:collapse;font-size:13px;background:#fff;border:1px solid #d7dee7;border-radius:8px;overflow:hidden">')
+        for label, value, color in rows:
+            c = f' style="color:{color};font-weight:600"' if color else ""
+            parts.append(
+                '<tr>'
+                f'<td style="padding:8px 12px;border-bottom:1px solid #eef2f6;color:#5a6877;width:120px">{esc(label)}</td>'
+                f'<td style="padding:8px 12px;border-bottom:1px solid #eef2f6"{c}>{esc(value)}</td>'
+                '</tr>')
+        parts.append('</table>')
+    if log_lines:
+        parts.append(
+            '<pre style="margin:14px 0 0;padding:12px;background:#0f1720;color:#cfd8e3;'
+            'border-radius:8px;font-size:11.5px;line-height:1.5;white-space:pre-wrap;'
+            'font-family:ui-monospace,Menlo,Consolas,monospace;max-height:420px;overflow:auto">'
+            + esc("\n".join(log_lines)) + '</pre>')
+    parts.append('<p style="margin:14px 0 0;color:#8b98a8;font-size:11px">sent by update-center</p></div>')
+    return "\n".join(parts)
+
+
+def send_mail(subject, body, force=False, html_body=None):
     s = CONFIG.get("smtp") or {}
     if not s.get("enabled") and not force:
         return False, "smtp disabled"
@@ -184,6 +217,8 @@ def send_mail(subject, body, force=False):
     msg["From"] = s.get("from") or s.get("user") or "update-center@localhost"
     msg["To"] = ", ".join(to)
     msg.set_content(body)
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
     port = int(s.get("port", 587))
     try:
         if s.get("tls") == "ssl":
@@ -213,7 +248,20 @@ def notify_run(host, status, log_lines):
     body = (f"Host: {cfg.get('name', host)} ({cfg.get('ssh', '')})\n"
             f"Status: {status}\nTime: {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n"
             + "\n".join(log_lines[-200:]))
-    send_mail(subject, body)
+    color = "#1f8a4c" if status == "ok" else ("#c0392b" if status == "failed" else "#8b98a8")
+    html_body = _mail_html(
+        f"{host}: update {status}",
+        f"Host {cfg.get('name', host)} — {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        rows=[("Host", f"{cfg.get('name', host)} ({cfg.get('ssh', '')})", None),
+              ("Status", status, color),
+              ("Snapshot", str(run_snapshot_for(host) or "–"), None)],
+        log_lines=log_lines[-200:])
+    send_mail(subject, body, html_body=html_body)
+
+
+def run_snapshot_for(host):
+    lr = (STATE.get(host) or {}).get("last_run") or {}
+    return lr.get("snapshot") or ""
 
 
 def notify_batch(batch):
@@ -229,7 +277,31 @@ def notify_batch(batch):
     lines.append("")
     if batch.get("failed"):
         lines.append("Failed: " + ", ".join(batch["failed"]))
-    send_mail(f"[update-center] batch finished ({len(batch['failed'])} failed)", "\n".join(lines))
+    bcolor = "#c0392b" if batch["failed"] else "#1f8a4c"
+    th = "".join(f'<th style="text-align:left;padding:8px 12px;background:#eef2f6;border-bottom:1px solid #d7dee7;font-size:12px;color:#5a6877">{h}</th>'
+                 for h in ("Host", "Status", "Finished"))
+    trs = []
+    for h in batch["hosts"]:
+        lr = (STATE.get(h) or {}).get("last_run") or {}
+        st = lr.get("status", "unknown")
+        c = "#1f8a4c" if st == "ok" else ("#c0392b" if st == "failed" else "#6b7785")
+        fin = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(lr.get("finished") or 0)) if lr.get("finished") else "–"
+        trs.append('<tr>'
+                   f'<td style="padding:8px 12px;border-bottom:1px solid #eef2f6;font-size:13px">{h}</td>'
+                   f'<td style="padding:8px 12px;border-bottom:1px solid #eef2f6;font-size:13px;color:{c};font-weight:600">{st}</td>'
+                   f'<td style="padding:8px 12px;border-bottom:1px solid #eef2f6;font-size:13px;color:#5a6877">{fin}</td>'
+                   '</tr>')
+    failed_note = f"Failed: {', '.join(batch['failed'])}" if batch.get("failed") else "All hosts finished successfully."
+    html_body = (
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2530;max-width:680px;margin:0 auto;padding:20px;background:#f5f7fa;border-radius:10px">'
+        f'<h2 style="margin:0 0 6px;font-size:18px">{batch.get("name", "batch")} finished</h2>'
+        f'<p style="margin:0 0 14px;color:#5a6877;font-size:13px">{time.strftime("%Y-%m-%d %H:%M:%S")} · '
+        f'<span style="color:{bcolor};font-weight:600">Batch {batch["id"]}</span></p>'
+        '<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d7dee7;border-radius:8px;overflow:hidden">'
+        f'<tr>{th}</tr>{"".join(trs)}</table>'
+        f'<p style="margin:12px 0 0;font-size:13px;color:{bcolor};font-weight:600">{failed_note}</p>'
+        '<p style="margin:14px 0 0;color:#8b98a8;font-size:11px">sent by update-center</p></div>')
+    send_mail(f"[update-center] batch finished ({len(batch['failed'])} failed)", "\n".join(lines), html_body=html_body)
 
 
 # ---------------------------------------------------------------- ssh
@@ -1492,7 +1564,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True})
             return
         if p.path == "/api/settings/test":
-            ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True)
+            ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True,
+                                html_body=_mail_html("update-center test", "SMTP test from update-center",
+                                                     rows=[("Result", "Mail delivery works", "#1f8a4c")]))
             audit("mail.test", "ok" if ok else msg)
             self._send(200, {"ok": ok, "msg": msg})
             return

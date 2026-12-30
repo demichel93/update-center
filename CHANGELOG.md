@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.13.0] - 2026-12-30
+
+### Added
+- HTML email notifications (plain-text fallback kept): per-host run mail with a Host/Status/Snapshot table and the run log; batch summary mail with a Host/Status/Finished table and a failed/success footer; test email gets a small HTML card.
+
+### Verified
+- Generated HTML captured for a run mail and a batch mail (1600/1800 bytes); Python compile.
+
 ## [v0.12.3] - 2026-12-30
 
 ### Changed

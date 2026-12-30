@@ -4,6 +4,17 @@
   "ssh_key": "/etc/update-center/id_ed25519",
   "ssh_user": "root",
   "log_dir": "/var/lib/update-center/logs",
+  "smtp": {
+    "enabled": false,
+    "host": "smtp.gmail.com",
+    "port": 587,
+    "tls": "starttls",
+    "user": "you@gmail.com",
+    "password": "gmail-app-password",
+    "from": "you@gmail.com",
+    "to": ["you@gmail.com"],
+    "notify": ["failed", "batch"]
+  },
   "pve": {
     "url": "https://192.168.100.10:8006",
     "token": "root@pam!update-center=PUT-TOKEN-SECRET-HERE",

@@ -7,16 +7,19 @@ import base64
 import json
 import os
 import re
+import smtplib
 import ssl
 import subprocess
 import threading
 import time
 import urllib.request
 import urllib.parse
+from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG = json.load(open(os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "config.json"))))
+CONFIG_PATH = os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "config.json"))
+CONFIG = json.load(open(CONFIG_PATH))
 LOG_DIR = CONFIG.get("log_dir", "/var/lib/update-center/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
@@ -41,6 +44,78 @@ def save_state():
         tmp = STATE_FILE + ".tmp"
         json.dump(STATE, open(tmp, "w"), indent=1, sort_keys=True)
         os.replace(tmp, STATE_FILE)
+
+
+def save_config():
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(CONFIG, f, indent=2)
+    os.replace(tmp, CONFIG_PATH)
+
+
+# ---------------------------------------------------------------- mail
+
+def send_mail(subject, body, force=False):
+    s = CONFIG.get("smtp") or {}
+    if not s.get("enabled") and not force:
+        return False, "smtp disabled"
+    host = s.get("host")
+    to = s.get("to") or []
+    if isinstance(to, str):
+        to = [x.strip() for x in to.split(",") if x.strip()]
+    if not host or not to:
+        return False, "smtp host/recipient missing"
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = s.get("from") or s.get("user") or "update-center@localhost"
+    msg["To"] = ", ".join(to)
+    msg.set_content(body)
+    port = int(s.get("port", 587))
+    try:
+        if s.get("tls") == "ssl":
+            server = smtplib.SMTP_SSL(host, port, timeout=20)
+        else:
+            server = smtplib.SMTP(host, port, timeout=20)
+        with server:
+            if s.get("tls") == "starttls":
+                server.starttls(context=ssl.create_default_context())
+            if s.get("user"):
+                server.login(s["user"], s.get("password", ""))
+            server.send_message(msg)
+        return True, "sent"
+    except Exception as e:
+        print(f"mail error: {e}", flush=True)
+        return False, str(e)
+
+
+def notify_run(host, status, log_lines):
+    s = CONFIG.get("smtp") or {}
+    if not s.get("enabled"):
+        return
+    if status not in (s.get("notify") or ["ok", "failed"]):
+        return
+    cfg = HOSTS[host]
+    subject = f"[update-center] {host}: update {status}"
+    body = (f"Host: {cfg.get('name', host)} ({cfg.get('ssh', '')})\n"
+            f"Status: {status}\nTime: {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+            + "\n".join(log_lines[-200:]))
+    send_mail(subject, body)
+
+
+def notify_batch(batch):
+    s = CONFIG.get("smtp") or {}
+    if not s.get("enabled"):
+        return
+    if "batch" not in (s.get("notify") or []):
+        return
+    lines = [f"Batch {batch['id']} finished: {time.strftime('%Y-%m-%d %H:%M:%S')}", ""]
+    for h in batch["hosts"]:
+        lr = (STATE.get(h) or {}).get("last_run") or {}
+        lines.append(f"  {h}: {lr.get('status', 'unknown')}")
+    lines.append("")
+    if batch.get("failed"):
+        lines.append("Failed: " + ", ".join(batch["failed"]))
+    send_mail(f"[update-center] batch finished ({len(batch['failed'])} failed)", "\n".join(lines))
 
 
 # ---------------------------------------------------------------- ssh
@@ -312,6 +387,10 @@ def do_update(run_id, host, snapshot=True):
         STATE.setdefault(host, {})["last_run"] = {
             "status": run["status"], "finished": run["finished"], "snapshot": run["snapshot"]}
         save_state()
+        try:
+            notify_run(host, run["status"], run["log"])
+        except Exception as e:
+            print(f"notify error: {e}", flush=True)
 
 
 RUN_STORE = {}
@@ -385,6 +464,10 @@ def _record_skipped(host, reason):
     STATE.setdefault(host, {})["last_run"] = {"status": "skipped", "finished": time.time(), "snapshot": None,
                                               "reason": reason}
     save_state()
+    try:
+        notify_run(host, "skipped", [f"skipped: {reason}"])
+    except Exception:
+        pass
 
 
 def run_batch(batch_id, hosts, snapshot):
@@ -411,6 +494,10 @@ def run_batch(batch_id, hosts, snapshot):
     b["failed"] = sorted(failed)
     b["finished"] = time.time()
     save_state()
+    try:
+        notify_batch(b)
+    except Exception as e:
+        print(f"notify error: {e}", flush=True)
 
 
 def start_batch(host_ids, snapshot=True):
@@ -504,6 +591,10 @@ class Handler(BaseHTTPRequestHandler):
         elif p.path == "/api/blockers":
             hid = q.get("host", [""])[0]
             self._send(200, {"blockers": snapshot_blockers(hid) if hid in HOSTS else []})
+        elif p.path == "/api/settings":
+            s = dict(CONFIG.get("smtp") or {})
+            has_pw = bool(s.pop("password", ""))
+            self._send(200, {"smtp": s, "has_password": has_pw})
         else:
             self._send(404, {"error": "not found"})
 
@@ -514,6 +605,22 @@ class Handler(BaseHTTPRequestHandler):
         p = urllib.parse.urlparse(self.path)
         length = int(self.headers.get("Content-Length", 0) or 0)
         body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if p.path == "/api/settings":
+            s = body.get("smtp") or {}
+            cur = CONFIG.get("smtp") or {}
+            if not s.get("password"):
+                s["password"] = cur.get("password", "")
+            if isinstance(s.get("to"), str):
+                s["to"] = [x.strip() for x in s["to"].split(",") if x.strip()]
+            s.setdefault("notify", ["ok", "failed"])
+            CONFIG["smtp"] = s
+            save_config()
+            self._send(200, {"ok": True})
+            return
+        if p.path == "/api/settings/test":
+            ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True)
+            self._send(200 if ok else 502, {"ok": ok, "msg": msg})
+            return
         if p.path == "/api/batch":
             ids = body.get("hosts") or list(HOSTS)
             unknown = [h for h in ids if h not in HOSTS]

@@ -2,6 +2,12 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.7] - 2026-12-30
+
+### Added
+- Email notifications via SMTP (stdlib `smtplib`): per-run mail on `ok` / `failed` / `skipped` with the run log, and optional batch summary; `notify` list in `smtp` config selects which.
+- Settings panel in the dashboard (SMTP host/port/TLS/user/password/from/to/notify) backed by `GET`/`POST /api/settings` and `POST /api/settings/test`; saves to `config.json` without exposing the stored password.
+
 ## [v0.1.6] - 2026-12-30
 
 ### Added

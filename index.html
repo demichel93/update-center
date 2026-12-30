@@ -24,6 +24,8 @@
   .dim { color:var(--dim) } .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px }
   button { background:var(--panel2); color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:6px 10px; cursor:pointer; font-size:12px; white-space:nowrap }
   button:hover { border-color:var(--acc); color:#fff }
+  input, select { background:#0b0d11; color:var(--txt); border:1px solid var(--line); border-radius:5px; padding:6px 8px; font:inherit; font-size:13px }
+  input[type=checkbox] { padding:0; accent-color:var(--acc); width:auto }
   button.primary { background:#1d3a57; border-color:#2a5b8a }
   button.danger { background:#3b1c22; border-color:#6b2a34 }
   button:disabled { opacity:.45; cursor:default }
@@ -51,9 +53,36 @@
   <span class="meta" id="stamp"></span>
   <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
   <button onclick="updateBatch(true)" class="primary" title="Run every host in dependency order">Update all</button>
+  <button onclick="toggleSettings()">Settings</button>
   <button onclick="refreshAll()">Refresh all</button>
 </header>
 <main>
+  <section id="settings" style="display:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px">
+    <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px">
+      <b>Email notifications (SMTP)</b>
+      <label class="dim"><input type="checkbox" id="sm_enabled"> enabled</label>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px 14px">
+      <label>SMTP server<br><input id="sm_host" placeholder="smtp.gmail.com" style="width:100%"></label>
+      <label>Port<br><input id="sm_port" placeholder="587" style="width:100%"></label>
+      <label>TLS<br><select id="sm_tls" style="width:100%"><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">none</option></select></label>
+      <label>Username<br><input id="sm_user" placeholder="you@gmail.com" style="width:100%"></label>
+      <label>Password / app password<br><input id="sm_pass" type="password" placeholder="(unchanged)" style="width:100%"></label>
+      <label>From<br><input id="sm_from" placeholder="you@gmail.com" style="width:100%"></label>
+      <label>To (comma separated)<br><input id="sm_to" placeholder="you@gmail.com" style="width:100%"></label>
+      <div>Notify on<br>
+        <label><input type="checkbox" id="sm_n_ok"> ok</label>
+        <label><input type="checkbox" id="sm_n_failed"> failed</label>
+        <label><input type="checkbox" id="sm_n_batch"> batch summary</label>
+      </div>
+    </div>
+    <div style="margin-top:12px; display:flex; gap:8px">
+      <button class="primary" onclick="saveSettings(true)">Save & send test</button>
+      <button onclick="saveSettings(false)">Save</button>
+      <button onclick="toggleSettings()">Close</button>
+      <span class="dim" id="sm_msg" style="align-self:center"></span>
+    </div>
+  </section>
   <div class="wrap"><table>
     <thead><tr>
       <th><input type="checkbox" id="selall" onchange="toggleAll(this)"></th>
@@ -140,6 +169,51 @@ async function updateBatch(all, snapshot = true) {
     toast("queued: " + r.order.join(" → "));
     refreshAll();
   } catch (e) { toast("batch: " + e.message) }
+}
+
+async function toggleSettings() {
+  const el = $("settings");
+  if (el.style.display === "none") {
+    el.style.display = "";
+    try {
+      const r = await api("/api/settings");
+      const s = r.smtp || {};
+      $("sm_enabled").checked = !!s.enabled;
+      $("sm_host").value = s.host || "";
+      $("sm_port").value = s.port || "587";
+      $("sm_tls").value = s.tls || "starttls";
+      $("sm_user").value = s.user || "";
+      $("sm_pass").value = "";
+      $("sm_pass").placeholder = r.has_password ? "(unchanged)" : "(app password)";
+      $("sm_from").value = s.from || "";
+      $("sm_to").value = Array.isArray(s.to) ? s.to.join(", ") : (s.to || "");
+      const n = s.notify || ["ok", "failed"];
+      $("sm_n_ok").checked = n.includes("ok");
+      $("sm_n_failed").checked = n.includes("failed");
+      $("sm_n_batch").checked = n.includes("batch");
+    } catch (e) { toast(e.message) }
+  } else el.style.display = "none";
+}
+
+async function saveSettings(test) {
+  const notify = [];
+  if ($("sm_n_ok").checked) notify.push("ok");
+  if ($("sm_n_failed").checked) notify.push("failed");
+  if ($("sm_n_batch").checked) notify.push("batch");
+  const smtp = {
+    enabled: $("sm_enabled").checked, host: $("sm_host").value.trim(), port: Number($("sm_port").value || 587),
+    tls: $("sm_tls").value, user: $("sm_user").value.trim(), password: $("sm_pass").value,
+    from: $("sm_from").value.trim(), to: $("sm_to").value.trim(), notify
+  };
+  try {
+    await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({smtp})});
+    $("sm_msg").textContent = "saved";
+    if (test) {
+      $("sm_msg").textContent = "sending test…";
+      const r = await api("/api/settings/test", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      $("sm_msg").textContent = r.ok ? "saved, test sent" : "test failed: " + r.msg;
+    }
+  } catch (e) { $("sm_msg").textContent = "error: " + e.message }
 }
 
 async function refreshAll() {

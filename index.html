@@ -218,7 +218,7 @@
           <label>node<br><input id="wz_node" style="width:100%"></label>
           <label>type<br><select id="wz_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
           <label>OS<div class="dim" style="font-size:12px; padding-top:6px">detected automatically on Check</div></label>
-          <label style="grid-column:span 2">SSH host/IP<br><input id="wz_ssh" style="width:100%" placeholder="192.168.100.191"></label>
+          <label style="grid-column:span 2">SSH host/IP<br><input id="wz_ssh" style="width:100%" placeholder="192.168.100.191"><span id="wz_ip_hint" class="dim" style="font-size:12px"></span></label>
           <label style="grid-column:span 2"><input type="checkbox" id="wz_self"> this host (the update-center LXC itself)</label>
         </div>
       </div>
@@ -522,6 +522,21 @@ function wizPickVM() {
   $("wz_vmid").value = v.vmid; $("wz_node").value = v.node; $("wz_type").value = v.type;
   if (!$("wz_name").value) $("wz_name").value = v.name;
   if (!$("wz_id").value) $("wz_id").value = (v.name || ("vm" + v.vmid)).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  wizFillIp(v);
+}
+async function wizFillIp(v) {
+  const hint = $("wz_ip_hint");
+  hint.textContent = "asking guest agent for the IP…";
+  try {
+    const r = await api("/api/pve/vmip", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({node: v.node, vmid: v.vmid, type: v.type})});
+    if (r.ip) {
+      if (!$("wz_ssh").value.trim()) $("wz_ssh").value = r.ip;
+      hint.textContent = "IP from guest agent: " + r.ip;
+    } else {
+      hint.textContent = "no IP from guest agent" + (r.error ? " — " + r.error : " (agent not installed/running?)");
+    }
+  } catch (e) { hint.textContent = "IP lookup failed: " + e.message }
 }
 function wizShow() {
   for (let i = 1; i <= 4; i++) $("wz_step" + i).style.display = i === wizStep ? "" : "none";

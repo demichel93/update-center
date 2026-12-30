@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.0] - 2026-12-30
+
+### Added
+- Add-host wizard asks Proxmox for the VM's IP: qemu via the guest agent (`agent/network-get-interfaces`), containers via `lxc/{vmid}/interfaces`; fills SSH host/IP automatically and reports why it failed (agent missing, token lacks `VM.GuestAgent.Audit`, VM stopped). Endpoint: `POST /api/pve/vmip`.
+
+### Verified
+- Mocked qemu/lxc responses parsed to `192.168.100.191` / `192.168.100.115`, JS syntax check clean.
+
 ## [v0.9.4] - 2026-12-30
 
 ### Changed

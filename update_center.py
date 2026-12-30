@@ -330,6 +330,28 @@ def pve_vms():
     return sorted(out, key=lambda x: x["vmid"] or 0)
 
 
+def pve_vm_ip(node, vmid, kind):
+    """Ask the guest for its IP: qemu via guest agent, lxc via interfaces endpoint."""
+    if kind == "lxc":
+        items = pve_api("GET", f"/nodes/{node}/lxc/{vmid}/interfaces") or []
+        for it in items:
+            inet = str(it.get("inet") or "")
+            if inet and not inet.startswith("127."):
+                return inet.split("/")[0]
+        return ""
+    data = pve_api("GET", f"/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces") or {}
+    cands = []
+    for nic in (data.get("result") or []):
+        for a in (nic.get("ip-addresses") or []):
+            if a.get("ip-address-type") != "ipv4":
+                continue
+            ip = str(a.get("ip-address") or "")
+            if not ip or ip.startswith("127.") or ip.startswith("169.254."):
+                continue
+            cands.append(ip)
+    return cands[0] if cands else ""
+
+
 def test_ssh(ssh_target):
     """Try key-based ssh to an address that is not configured as a host yet."""
     if not re.fullmatch(r"[A-Za-z0-9.:_-]+", ssh_target or ""):
@@ -1319,6 +1341,24 @@ class Handler(BaseHTTPRequestHandler):
             save_config()
             audit("host.delete", hid)
             self._send(200, {"ok": True})
+            return
+        if p.path == "/api/pve/vmip":
+            b = body or {}
+            node, vmid = str(b.get("node") or ""), str(b.get("vmid") or "")
+            kind = "lxc" if b.get("type") == "lxc" else "qemu"
+            if not node or not vmid.isdigit():
+                self._send(400, {"error": "node and numeric vmid required"})
+                return
+            try:
+                self._send(200, {"ip": pve_vm_ip(node, vmid, kind)})
+            except Exception as e:
+                s = str(e)
+                if "403" in s or "Permission check failed" in s:
+                    self._send(200, {"ip": "", "error": "token lacks VM.GuestAgent.Audit (add it to the role)"})
+                elif "not running" in s:
+                    self._send(200, {"ip": "", "error": "VM is not running"})
+                else:
+                    self._send(200, {"ip": "", "error": s[:160]})
             return
         if p.path == "/api/pve/test":
             if not PVE.get("url") or not PVE.get("token"):

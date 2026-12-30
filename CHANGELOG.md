@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.4] - 2026-12-30
+
+### Fixed
+- `probe()`: SSH timeout now returns an `unreachable` result instead of raising (and crashing the API request / marking the run failed).
+- Post-update probe failure no longer fails an otherwise successful run.
+- `/api/log`: non-numeric `offset` falls back to 0 instead of 500.
+- Dashboard: removed leftover `p.la` fallback in the "last run" column.
+
 ## [v0.2.3] - 2026-12-30
 
 ### Added

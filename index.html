@@ -177,7 +177,7 @@ function render() {
       <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
-      <td>${ago(p.lastrun || (p.la !== undefined ? Number(p.la) : 0))}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
+      <td>${ago(p.lastrun)}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
       <td><div class="snaps">${snaps}</div></td>
       <td><div class="actions">
         ${btn("probeHost", "Check", "", "")}

@@ -424,12 +424,16 @@ def install_script(host, env_lines=None):
 def probe(host):
     # send probe over stdin so quoting is not an issue
     argv = ["bash", "-s"] if is_self(host) else ssh_argv(host) + ["bash -s"]
-    proc = subprocess.run(argv, input=PROBE_SH, capture_output=True, text=True, timeout=120)
-    info = {"reachable": proc.returncode == 0, "ts": time.time(), "error": ""}
-    if proc.returncode != 0:
-        info["error"] = (proc.stdout + proc.stderr).strip()[-300:]
+    try:
+        proc = subprocess.run(argv, input=PROBE_SH, capture_output=True, text=True, timeout=120)
+        rc, out = proc.returncode, proc.stdout + proc.stderr
+    except subprocess.TimeoutExpired:
+        rc, out = 124, "probe timeout"
+    info = {"reachable": rc == 0, "ts": time.time(), "error": ""}
+    if rc != 0:
+        info["error"] = out.strip()[-300:]
     else:
-        line = [l for l in proc.stdout.splitlines() if l.startswith("OS=")]
+        line = [l for l in out.splitlines() if l.startswith("OS=")]
         if line:
             for kv in line[-1].split(";"):
                 k, _, v = kv.partition("=")
@@ -513,7 +517,10 @@ def do_update(run_id, host, snapshot=True):
             log_append(run_id, f"verify {svc}: {out.strip()}")
             if out.strip() != "active":
                 raise RuntimeError(f"service {svc} not active")
-        probe(host)
+        try:
+            probe(host)
+        except Exception as e:
+            log_append(run_id, f"probe after update failed: {e}")
         run["status"] = "ok"
     except Exception as e:
         log_append(run_id, f"ERROR: {e}")
@@ -821,7 +828,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self._state())
         elif p.path == "/api/log":
             run_id = q.get("run", [""])[0]
-            offset = int(q.get("offset", ["0"])[0])
+            try:
+                offset = max(0, int(q.get("offset", ["0"])[0]))
+            except ValueError:
+                offset = 0
             text, n = run_log(run_id, offset)
             run = RUN_STORE.get(run_id, {})
             self._send(200, {"text": text, "offset": n, "status": run.get("status", "unknown")})

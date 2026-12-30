@@ -2,6 +2,12 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.8] - 2026-12-30
+
+### Added
+- Login page with session cookie (7 days, HttpOnly, SameSite=Lax): `POST /api/login` (password only), `POST /api/logout`; dashboard Logout button. Browser Basic auth prompt removed; HTTP Basic still accepted for scripts/curl.
+- Auth config uses only `auth.password`; `auth.user` is ignored.
+
 ## [v0.1.7] - 2026-12-30
 
 ### Added

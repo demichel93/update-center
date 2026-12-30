@@ -55,6 +55,7 @@
   <button onclick="updateBatch(true)" class="primary" title="Run every host in dependency order">Update all</button>
   <button onclick="toggleSettings()">Settings</button>
   <button onclick="refreshAll()">Refresh all</button>
+  <button onclick="logout()" title="Log out">Logout</button>
 </header>
 <main>
   <section id="settings" style="display:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px">
@@ -215,6 +216,8 @@ async function saveSettings(test) {
     }
   } catch (e) { $("sm_msg").textContent = "error: " + e.message }
 }
+
+async function logout() { await fetch("/api/logout", {method: "POST"}); location.reload(); }
 
 async function refreshAll() {
   try { STATE = await api("/api/state"); render(); } catch (e) { toast("state: " + e.message) }

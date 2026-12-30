@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.9.4] - 2026-12-30
+
+### Changed
+- Empty run log collapses to a compact box (320 px height only while there is output).
+
+### Verified
+- Python compile, no unused functions, JS syntax, unslop detector 0, `impeccable measure align` 0 findings, screenshots at 375/768/1280/1920 inspected, live smoke (state, `/api/pve/test` friendly timeout, settings token masked), dependency batch test.
+
 ## [v0.9.3] - 2026-12-30
 
 ### Fixed

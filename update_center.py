@@ -246,7 +246,16 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
-WORKFLOW_ACTIONS = ("update", "update_nosnap", "shutdown", "stop", "start")
+WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "shutdown", "stop", "start")
+
+
+def all_snapshots(host):
+    """Every snapshot of the VM/CT (any name), newest first."""
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    snaps = pve_api("GET", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot") or []
+    out = [s for s in snaps if s.get("name") and s.get("name") != "current"]
+    return sorted(out, key=lambda x: x.get("snaptime") or 0, reverse=True)
 
 
 def pve_action(host, action):
@@ -834,6 +843,34 @@ def run_workflow_batch(batch_id):
                 continue
             _run_and_release(rid, h, act == "update")
             st["status"] = RUNS[rid]["status"]
+        elif act == "delsnap":
+            rid = f"{int(time.time() * 1000)}-{h}-delsnap"
+            with RUNS_LOCK:
+                RUNS[rid] = {"host": h, "status": "running", "log": [], "started": time.time(),
+                             "finished": None, "snapshot": None}
+                RUN_STORE[rid] = {"id": rid, "host": h, "status": "running", "started": time.time(),
+                                  "finished": None, "snapshot": None}
+            ok = False
+            try:
+                cfg = HOSTS[h]
+                kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+                snaps = all_snapshots(h)
+                if not snaps:
+                    log_append(rid, "no snapshots to delete")
+                    ok = True
+                else:
+                    for s in snaps:
+                        pve_api("DELETE", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/snapshot/{s['name']}")
+                        log_append(rid, f"deleted snapshot {s['name']}")
+                    ok = True
+            except Exception as e:
+                log_append(rid, f"ERROR: {e}")
+            with RUNS_LOCK:
+                RUNS[rid]["status"] = "ok" if ok else "failed"
+                RUNS[rid]["finished"] = time.time()
+                RUN_STORE[rid]["status"] = RUNS[rid]["status"]
+                RUN_STORE[rid]["finished"] = RUNS[rid]["finished"]
+            st["status"] = "ok" if ok else "failed"
         elif act in ("shutdown", "stop", "start"):
             rid = f"{int(time.time() * 1000)}-{h}-{act}"
             with RUNS_LOCK:

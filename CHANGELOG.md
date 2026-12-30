@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.9.0] - 2026-12-30
+
+### Added
+- Workflow action **delete existing snapshots**: deletes every snapshot on the host's VM (newest first, `current` excluded) before the next step; logs each deleted name; no snapshots is a success.
+
 ## [v0.8.0] - 2026-12-30
 
 ### Added

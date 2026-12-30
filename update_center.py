@@ -214,7 +214,7 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
-WORKFLOW_ACTIONS = ("update", "update_nosnap", "stop", "start")
+WORKFLOW_ACTIONS = ("update", "update_nosnap", "shutdown", "stop", "start")
 
 
 def pve_action(host, action):
@@ -785,7 +785,7 @@ def run_workflow_batch(batch_id):
                 continue
             _run_and_release(rid, h, act == "update")
             st["status"] = RUNS[rid]["status"]
-        elif act in ("stop", "start"):
+        elif act in ("shutdown", "stop", "start"):
             rid = f"{int(time.time() * 1000)}-{h}-{act}"
             with RUNS_LOCK:
                 RUNS[rid] = {"host": h, "status": "running", "log": [], "started": time.time(),
@@ -794,10 +794,10 @@ def run_workflow_batch(batch_id):
                                   "finished": None, "snapshot": None}
             ok = False
             try:
-                log_append(rid, f"proxmox: power {act} {h}")
+                log_append(rid, f"proxmox: {act} {h}")
                 pve_action(h, act)
                 want = "running" if act == "start" else "stopped"
-                ok = pve_wait_status(h, want)
+                ok = pve_wait_status(h, want, timeout=300 if act == "shutdown" else 180)
                 log_append(rid, f"host is {want}" if ok else f"timeout waiting for {want}")
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")

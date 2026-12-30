@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.4.1] - 2026-12-30
+
+### Added
+- Workflow action **shutdown (graceful)**: Proxmox `/status/shutdown` (ACPI/guest agent) and waits up to 5 minutes for the host to stop; existing `stop` remains the hard power-off.
+
 ## [v0.4.0] - 2026-12-30
 
 ### Added

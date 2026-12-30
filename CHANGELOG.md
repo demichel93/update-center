@@ -2,6 +2,12 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.9.3] - 2026-12-30
+
+### Fixed
+- PVE URL normalisation: pasted URLs like `@url:`https://host:8006`` or bare `host:8006` become `https://host:8006`; normalised on save and automatically on startup (rewritten back to config).
+- **Test connection** button in Settings → Proxmox API: `POST /api/pve/test` returns connected with VM count, or a friendly error; says explicitly when connected but 0 VMs are visible (ACL issue).
+
 ## [v0.9.2] - 2026-12-30
 
 ### Fixed

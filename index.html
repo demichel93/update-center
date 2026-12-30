@@ -140,8 +140,9 @@
         <label>Keep snapshots<br><input id="pv_keep" type="number" min="1" max="20" style="width:100%"></label>
         <label style="align-self:end"><input type="checkbox" id="pv_verify"> verify TLS certificate</label>
       </div>
-      <div style="margin-top:8px; display:flex; gap:8px; align-items:center">
+      <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
         <button class="primary" onclick="savePve()">Save Proxmox</button>
+        <button onclick="testPve()">Test connection</button>
         <span id="pv_msg" class="dim" style="font-size:12px"></span>
       </div>
     </div>
@@ -437,6 +438,16 @@ async function savePve() {
     await api("/api/settings/pve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({pve})});
     $("pv_msg").textContent = "saved";
     refreshAll();
+  } catch (e) { $("pv_msg").textContent = e.message }
+}
+
+async function testPve() {
+  $("pv_msg").textContent = "testing…";
+  try {
+    const r = await api("/api/pve/test", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+    $("pv_msg").textContent = r.ok
+      ? (r.count > 0 ? `connected, ${r.count} VMs visible` : "connected, but no VMs visible — check token ACLs on /vms")
+      : "failed: " + r.error;
   } catch (e) { $("pv_msg").textContent = e.message }
 }
 

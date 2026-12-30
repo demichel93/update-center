@@ -290,6 +290,18 @@ def workflows():
     return out
 
 
+def normalize_pve_url(url):
+    """Clean up pasted URLs: strip @url:`...` wrappers, backticks, spaces, trailing slash; add https:// if missing."""
+    u = str(url or "").strip()
+    u = u.removeprefix("@url:").strip()
+    u = u.strip("`'\" ").strip()
+    if not u:
+        return ""
+    if not re.match(r"^https?://", u):
+        u = "https://" + u.lstrip("/")
+    return u.rstrip("/")
+
+
 def pve_error_text(e):
     s = str(e)
     if "not configured" in s:
@@ -1308,12 +1320,19 @@ class Handler(BaseHTTPRequestHandler):
             audit("host.delete", hid)
             self._send(200, {"ok": True})
             return
+        if p.path == "/api/pve/test":
+            if not PVE.get("url") or not PVE.get("token"):
+                self._send(200, {"ok": False, "error": "Proxmox URL or token is empty"})
+                return
+            try:
+                n = len(pve_vms())
+                self._send(200, {"ok": True, "count": n})
+            except Exception as e:
+                self._send(200, {"ok": False, "error": pve_error_text(e)})
+            return
         if p.path == "/api/settings/pve":
             b = body.get("pve") or {}
-            url = str(b.get("url") or "").strip().rstrip("/")
-            if url and not re.match(r"^https?://", url):
-                self._send(400, {"error": "URL must start with http:// or https://"})
-                return
+            url = normalize_pve_url(b.get("url"))
             tok = str(b.get("token") or "").strip()
             if tok and not re.match(r"^[^@\s]+@[^!\s]+![^=\s]+=", tok):
                 self._send(400, {"error": "token should look like user@pam!tokenid=secret"})
@@ -1444,6 +1463,12 @@ if __name__ == "__main__":
         except OSError:
             pass
     threading.Thread(target=snapshot_refresher, daemon=True).start()
+    fixed = normalize_pve_url(PVE.get("url", ""))
+    if PVE.get("url") and fixed != PVE.get("url"):
+        PVE["url"] = fixed
+        CONFIG["pve"] = PVE
+        save_config()
+        print(f"normalized proxmox url -> {fixed}", flush=True)
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     if TLS_ON:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

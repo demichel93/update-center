@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.4.2] - 2026-12-30
+
+### Changed
+- Workflow failure list deduplicated and sorted (host may appear in several steps).
+
+### Verified
+- Full check pass: Python compile, dashboard JS syntax, deploy script syntax, dependency batch test, workflow abort test (failed step → remaining skipped), live workflow save/run + state smoke.
+
 ## [v0.4.1] - 2026-12-30
 
 ### Added

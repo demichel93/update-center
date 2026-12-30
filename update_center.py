@@ -813,7 +813,7 @@ def run_workflow_batch(batch_id):
             aborted = True
     b["status"] = "done"
     b["current"] = None
-    b["failed"] = [s["host"] for s in b["steps"] if s["status"] == "failed"]
+    b["failed"] = sorted({s["host"] for s in b["steps"] if s["status"] == "failed"})
     b["finished"] = time.time()
     save_state()
     try:

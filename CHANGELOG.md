@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.4.0] - 2026-12-30
+
+### Added
+- **Workflows**: ordered step sequences across hosts with actions `update` (snapshot + reboot), `update_nosnap`, `stop` and `start` (Proxmox power actions with state polling). Implicit workflow `_default` = update all hosts; header workflow dropdown + Run workflow; Workflows editor modal (new/edit/delete, add/remove steps). Workflow aborts remaining steps on first failure (marked skipped). Endpoints: `GET` state includes `workflows`, `POST /api/workflows/save`, `POST /api/workflows/delete`, `POST /api/workflow/run`.
+
 ## [v0.3.1] - 2026-12-30
 
 ### Changed

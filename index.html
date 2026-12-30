@@ -52,7 +52,9 @@
   <div class="sp"></div>
   <span class="meta" id="stamp"></span>
   <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
-  <button onclick="updateBatch(true)" class="primary" title="Run every host in dependency order">Update all</button>
+  <select id="wf_select" title="Workflow to run" style="max-width:240px"></select>
+  <button onclick="runWorkflow()" class="primary" title="Run selected workflow">Run workflow</button>
+  <button onclick="wfOpen()" title="Edit workflows">Workflows</button>
   <button onclick="wizOpen()">Add host</button>
   <button onclick="toggleSettings()">Settings</button>
   <button onclick="refreshAll()">Refresh all</button>
@@ -115,6 +117,26 @@
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
+  <div id="wfmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
+    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:600px; max-height:90vh; overflow:auto">
+      <b>Workflows</b>
+      <div id="wf_list" style="margin-top:8px"></div>
+      <div id="wf_editor" style="display:none; margin-top:14px; border-top:1px solid var(--line); padding-top:12px">
+        <label>Workflow name<br><input id="wf_name" style="width:100%" placeholder="NFS host: update dependants, power off, update main, power back on"></label>
+        <div id="wf_steps" style="margin-top:8px"></div>
+        <button onclick="wfAddStep()">+ Add step</button>
+        <div style="display:flex; gap:8px; margin-top:10px">
+          <button class="primary" onclick="wfSave()">Save workflow</button>
+          <button onclick="wfEditClose()">Cancel</button>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px">
+        <button onclick="wfNew()">+ New workflow</button>
+        <button onclick="wfClose()">Close</button>
+      </div>
+      <div id="wf_msg" class="dim" style="font-size:12px; margin-top:8px"></div>
+    </div>
+  </div>
   <div id="wizmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
     <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:480px; max-height:90vh; overflow:auto">
       <b id="wz_title">Add host — 1/4</b>
@@ -242,6 +264,9 @@ function pill(text, cls) { return `<span class="pill ${cls || ""}">${esc(text)}<
 function render() {
   if (!STATE) return;
   $("verpill").textContent = "v" + (STATE.version || "?");
+  const wsel = $("wf_select"), wcur = wsel.value;
+  wsel.innerHTML = (STATE.workflows || []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("");
+  if (wcur && [...wsel.options].some(o => o.value === wcur)) wsel.value = wcur;
   $("pvepill").textContent = "pve: " + (STATE.pve ? "connected" : "not configured");
   $("pvepill").className = "pill " + (STATE.pve ? "ok" : "warn");
   $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
@@ -560,6 +585,83 @@ async function bootstrapSubmit() {
     closeBootstrap();
     probeHost(h);
   } catch (e) { $("boot_msg").textContent = e.message }
+}
+
+let wfEditingId = null;
+const WF_ACTIONS = {update: "update (snapshot + reboot)", update_nosnap: "update (no snapshot)", stop: "power off (PVE stop)", start: "power on (PVE start)"};
+function wfOpen() { $("wfmodal").style.display = "flex"; wfEditClose(); wfRenderList(); $("wf_msg").textContent = ""; }
+function wfClose() { $("wfmodal").style.display = "none"; }
+function wfRenderList() {
+  const wfs = STATE.workflows || [];
+  $("wf_list").innerHTML = wfs.map(w => `<div style="display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line)">
+    <div style="flex:1"><b>${esc(w.name)}</b><div class="dim" style="font-size:12px">${esc(w.steps.map(s => s.host + " → " + s.action).join("; "))}</div></div>
+    <button onclick="wfRun('${esc(w.id)}')">Run</button>
+    ${w.id === "_default" ? "" : `<button onclick="wfEdit('${esc(w.id)}')">Edit</button><button class="danger" onclick="wfDelete('${esc(w.id)}')">Delete</button>`}
+  </div>`).join("");
+}
+function wfStepRow(host, action) {
+  const d = document.createElement("div");
+  d.style.cssText = "display:flex; gap:6px; margin:4px 0; align-items:center";
+  d.innerHTML = `<select class="wf_host" style="flex:1">${(STATE.hosts || []).map(h =>
+      `<option value="${esc(h.id)}" ${h.id === host ? "selected" : ""}>${esc(h.name)} (${esc(h.id)})</option>`).join("")}</select>
+    <select class="wf_act">${Object.entries(WF_ACTIONS).map(([k, v]) =>
+      `<option value="${k}" ${k === action ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <button onclick="this.parentNode.remove()" title="remove step">✕</button>`;
+  $("wf_steps").appendChild(d);
+}
+function wfNew() {
+  wfEditingId = null;
+  $("wf_editor").style.display = "";
+  $("wf_name").value = "";
+  $("wf_steps").innerHTML = "";
+  const first = (STATE.hosts || [])[0];
+  if (first) wfStepRow(first.id, "update");
+  $("wf_name").focus();
+}
+function wfEdit(id) {
+  const w = (STATE.workflows || []).find(x => x.id === id);
+  if (!w) return;
+  wfEditingId = id;
+  $("wf_editor").style.display = "";
+  $("wf_name").value = w.name;
+  $("wf_steps").innerHTML = "";
+  w.steps.forEach(s => wfStepRow(s.host, s.action));
+}
+function wfEditClose() { $("wf_editor").style.display = "none"; wfEditingId = null; }
+function wfAddStep() {
+  const first = (STATE.hosts || [])[0];
+  if (!first) { $("wf_msg").textContent = "add a host first"; return; }
+  wfStepRow(first.id, "update");
+}
+async function wfSave() {
+  const steps = [...document.querySelectorAll("#wf_steps > div")].map(d => ({
+    host: d.querySelector(".wf_host").value, action: d.querySelector(".wf_act").value}));
+  const wf = {name: $("wf_name").value.trim(), steps};
+  if (wfEditingId) wf.id = wfEditingId;
+  try {
+    const r = await api("/api/workflows/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({workflow: wf})});
+    $("wf_msg").textContent = "saved " + r.id;
+    wfEditClose();
+    await refreshAll();
+    wfRenderList();
+  } catch (e) { $("wf_msg").textContent = e.message }
+}
+async function wfDelete(id) {
+  if (!confirm("Delete workflow?")) return;
+  try {
+    await api("/api/workflows/delete", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+    await refreshAll(); wfRenderList();
+  } catch (e) { $("wf_msg").textContent = e.message }
+}
+async function wfRun(id) {
+  try {
+    const r = await api("/api/workflow/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+    toast("workflow started (" + r.steps + " steps)"); wfClose(); refreshAll();
+  } catch (e) { $("wf_msg").textContent = e.message }
+}
+function runWorkflow() {
+  const id = $("wf_select").value;
+  if (id) wfRun(id);
 }
 
 async function refreshAll() {

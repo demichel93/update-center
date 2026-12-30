@@ -214,6 +214,41 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
+WORKFLOW_ACTIONS = ("update", "update_nosnap", "stop", "start")
+
+
+def pve_action(host, action):
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    if not cfg.get("vmid"):
+        raise RuntimeError("no vmid configured for power action")
+    pve_api("POST", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/status/{action}")
+
+
+def pve_wait_status(host, want, timeout=180):
+    cfg = HOSTS[host]
+    kind = "lxc" if cfg.get("type") == "lxc" else "qemu"
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            cur = pve_api("GET", f"/nodes/{cfg['node']}/{kind}/{cfg['vmid']}/status/current") or {}
+            if cur.get("status") == want:
+                return True
+        except Exception:
+            pass
+        time.sleep(3)
+    return False
+
+
+def workflows():
+    """Saved workflows plus the implicit default one (update every host)."""
+    out = [{"id": "_default", "name": "0 · Default: update all hosts",
+            "steps": [{"host": hid, "action": "update"} for hid in HOSTS]}]
+    for w in CONFIG.get("workflows") or []:
+        out.append(w)
+    return out
+
+
 def pve_vms():
     """List VMs and containers from Proxmox for the add-host wizard."""
     items = pve_api("GET", "/cluster/resources?type=vm") or []
@@ -728,6 +763,77 @@ def run_batch(batch_id, hosts, snapshot):
         print(f"notify error: {e}", flush=True)
 
 
+def run_workflow_batch(batch_id):
+    b = BATCHES[batch_id]
+    aborted = False
+    for st in b["steps"]:
+        h, act = st["host"], st["action"]
+        if aborted:
+            st["status"] = "skipped"
+            continue
+        if h not in HOSTS:
+            st["status"] = "failed"
+            aborted = True
+            continue
+        b["current"] = h
+        if act in ("update", "update_nosnap"):
+            try:
+                rid = new_run(h)
+            except RuntimeError as e:
+                st["status"] = "skipped"
+                aborted = True
+                continue
+            _run_and_release(rid, h, act == "update")
+            st["status"] = RUNS[rid]["status"]
+        elif act in ("stop", "start"):
+            rid = f"{int(time.time() * 1000)}-{h}-{act}"
+            with RUNS_LOCK:
+                RUNS[rid] = {"host": h, "status": "running", "log": [], "started": time.time(),
+                             "finished": None, "snapshot": None}
+                RUN_STORE[rid] = {"id": rid, "host": h, "status": "running", "started": time.time(),
+                                  "finished": None, "snapshot": None}
+            ok = False
+            try:
+                log_append(rid, f"proxmox: power {act} {h}")
+                pve_action(h, act)
+                want = "running" if act == "start" else "stopped"
+                ok = pve_wait_status(h, want)
+                log_append(rid, f"host is {want}" if ok else f"timeout waiting for {want}")
+            except Exception as e:
+                log_append(rid, f"ERROR: {e}")
+            with RUNS_LOCK:
+                RUNS[rid]["status"] = "ok" if ok else "failed"
+                RUNS[rid]["finished"] = time.time()
+                RUN_STORE[rid]["status"] = RUNS[rid]["status"]
+                RUN_STORE[rid]["finished"] = RUNS[rid]["finished"]
+            st["status"] = "ok" if ok else "failed"
+        else:
+            st["status"] = "failed"
+        if st["status"] != "ok":
+            aborted = True
+    b["status"] = "done"
+    b["current"] = None
+    b["failed"] = [s["host"] for s in b["steps"] if s["status"] == "failed"]
+    b["finished"] = time.time()
+    save_state()
+    try:
+        if b.get("notify", True):
+            notify_batch(b)
+    except Exception as e:
+        print(f"notify error: {e}", flush=True)
+
+
+def start_workflow(steps, name="workflow", notify=True):
+    if not steps:
+        raise RuntimeError("workflow has no steps")
+    batch_id = str(int(time.time() * 1000))
+    BATCHES[batch_id] = {"id": batch_id, "name": name, "steps": [dict(s) for s in steps],
+                         "hosts": [s["host"] for s in steps], "current": None, "status": "running",
+                         "started": time.time(), "finished": None, "failed": [], "notify": notify}
+    threading.Thread(target=run_workflow_batch, args=(batch_id,), daemon=True).start()
+    return batch_id
+
+
 def start_batch(host_ids, snapshot=True):
     order = topo_order(host_ids)
     batch_id = str(int(time.time() * 1000))
@@ -878,6 +984,7 @@ class Handler(BaseHTTPRequestHandler):
         out = {"hosts": [], "runs": sorted(RUN_STORE.values(), key=lambda r: -r["started"])[:30],
                "pve": bool(PVE.get("url")), "version": VERSION,
                "batches": sorted(BATCHES.values(), key=lambda b: -b["started"])[:5],
+               "workflows": workflows(),
                "active": dict(ACTIVE)}
         for hid, h in HOSTS.items():
             st = STATE.get(hid, {})
@@ -1008,6 +1115,55 @@ class Handler(BaseHTTPRequestHandler):
                 CONFIG["allow_cidrs"] = cidrs
             save_config()
             self._send(200, {"ok": True})
+            return
+        if p.path == "/api/workflows/save":
+            wf = body.get("workflow") or {}
+            name = str(wf.get("name") or "").strip()[:80]
+            steps = []
+            for s in wf.get("steps") or []:
+                host, act = str(s.get("host") or ""), str(s.get("action") or "")
+                if host not in HOSTS:
+                    self._send(400, {"error": f"unknown host in step: {host}"})
+                    return
+                if act not in WORKFLOW_ACTIONS:
+                    self._send(400, {"error": f"unknown action: {act}"})
+                    return
+                steps.append({"host": host, "action": act})
+            if not name or not steps:
+                self._send(400, {"error": "name and at least one step are required"})
+                return
+            wid = str(wf.get("id") or "").strip()[:40] or secrets.token_hex(3)
+            if wid == "_default":
+                self._send(400, {"error": "reserved workflow id"})
+                return
+            wfs = [w for w in (CONFIG.get("workflows") or []) if w.get("id") != wid]
+            wfs.append({"id": wid, "name": name, "steps": steps})
+            CONFIG["workflows"] = wfs
+            save_config()
+            self._send(200, {"ok": True, "id": wid})
+            return
+        if p.path == "/api/workflows/delete":
+            wid = str(body.get("id") or "")
+            CONFIG["workflows"] = [w for w in (CONFIG.get("workflows") or []) if w.get("id") != wid]
+            save_config()
+            self._send(200, {"ok": True})
+            return
+        if p.path == "/api/workflow/run":
+            wid = str(body.get("id") or "")
+            wf = None
+            if wid == "_default":
+                wf = workflows()[0]
+            else:
+                wf = next((w for w in (CONFIG.get("workflows") or []) if w.get("id") == wid), None)
+            if not wf or not wf.get("steps"):
+                self._send(400, {"error": "workflow not found or empty"})
+                return
+            try:
+                bid = start_workflow(wf["steps"], name=wf["name"], notify=bool(body.get("notify", True)))
+            except Exception as e:
+                self._send(409, {"error": str(e)})
+                return
+            self._send(200, {"batch": bid, "steps": len(wf["steps"])})
             return
         if p.path == "/api/hosts/testssh":
             self._send(200, test_ssh(str(body.get("ssh") or "").strip()))

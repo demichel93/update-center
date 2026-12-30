@@ -1,0 +1,30 @@
+#!/bin/bash
+# Deploy update-center into an ALREADY CREATED LXC, from your workstation (no PVE host access needed).
+# Usage: ./deploy-remote.sh root@192.168.100.190
+set -euo pipefail
+
+CT="${1:?usage: $0 root@<ct-ip>}"
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+echo "-> preparing CT (python3, sshd, dirs)"
+ssh "$CT" 'apt-get -qq update && apt-get -qq -y install python3 openssh-server >/dev/null; \
+           mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs'
+
+echo "-> pushing files"
+scp "$APP_DIR/update_center.py"     "$CT:/opt/update-center/update_center.py"
+scp "$APP_DIR/index.html"           "$CT:/opt/update-center/index.html"
+scp "$APP_DIR/update-center.service" "$CT:/etc/systemd/system/update-center.service"
+
+echo "-> config (existing config.json kept)"
+scp "$APP_DIR/config.example.json" "$CT:/opt/update-center/config.example.json"
+ssh "$CT" 'test -f /etc/update-center/config.json || cp /opt/update-center/config.example.json /etc/update-center/config.json'
+
+echo "-> enabling service"
+ssh "$CT" 'systemctl daemon-reload && systemctl enable --now update-center && systemctl --no-pager status update-center | head -5'
+
+echo
+echo "Dashboard: http://${CT#root@}:8088"
+echo "1) edit /etc/update-center/config.json in the CT (hosts + pve token)"
+echo "2) add this public key to /root/.ssh/authorized_keys on every VM:"
+ssh "$CT" '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519 >/dev/null; cat /etc/update-center/id_ed25519.pub'
+echo "3) ssh root@${CT#root@} 'systemctl restart update-center'"

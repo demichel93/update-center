@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.1.2] - 2026-12-30
+
+### Added
+- `deploy-remote.sh` — deploy into an LXC created in the Proxmox GUI from the workstation over SSH; no `pct` / PVE host shell needed.
+
 ## [v0.1.1] - 2026-12-30
 
 ### Added

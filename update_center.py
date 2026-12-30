@@ -1494,7 +1494,7 @@ class Handler(BaseHTTPRequestHandler):
         if p.path == "/api/settings/test":
             ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True)
             audit("mail.test", "ok" if ok else msg)
-            self._send(200 if ok else 502, {"ok": ok, "msg": msg})
+            self._send(200, {"ok": ok, "msg": msg})
             return
         if p.path == "/api/batch":
             ids = body.get("hosts") or list(HOSTS)

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.12.2] - 2026-12-30
+
+### Added
+- Dedicated **Send test email** button in Settings (no need to save or run a workflow). `/api/settings/test` now always returns HTTP 200 with `{ok, msg}` so the UI prints the real SMTP error instead of a generic failure.
+
+### Verified
+- Live call to `/api/settings/test` returns `{"ok": false, "msg": "smtp host/recipient missing"}` with HTTP 200; JS syntax and unslop detector clean.
+
 ## [v0.12.1] - 2026-12-30
 
 ### Fixed

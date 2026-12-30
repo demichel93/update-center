@@ -154,6 +154,7 @@
     </div>
     <div style="margin-top:12px; display:flex; gap:8px">
       <button class="primary" onclick="saveSettings(true)">Save & send test</button>
+      <button onclick="testSmtp()">Send test email</button>
       <button onclick="saveSettings(false)">Save</button>
       <button onclick="toggleSettings()">Close</button>
       <span class="dim" id="sm_msg" style="align-self:center"></span>
@@ -484,6 +485,14 @@ async function saveSettings(test) {
       const r = await api("/api/settings/test", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
       $("sm_msg").textContent = r.ok ? "saved, test sent" : "test failed: " + r.msg;
     }
+  } catch (e) { $("sm_msg").textContent = "error: " + e.message }
+}
+
+async function testSmtp() {
+  $("sm_msg").textContent = "sending test…";
+  try {
+    const r = await api("/api/settings/test", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+    $("sm_msg").textContent = r.ok ? "test email sent" : "test failed: " + r.msg;
   } catch (e) { $("sm_msg").textContent = "error: " + e.message }
 }
 

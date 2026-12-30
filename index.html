@@ -516,13 +516,18 @@ async function wizOpen() {
     }
   } catch (e) { $("wz_vms_hint").textContent = e.message }
 }
-function wizPickVM() {
+async function wizPickVM() {
   const v = wizVMs.find(x => String(x.vmid) === $("wz_vm").value);
   if (!v) return;
   $("wz_vmid").value = v.vmid; $("wz_node").value = v.node; $("wz_type").value = v.type;
   if (!$("wz_name").value) $("wz_name").value = v.name;
   if (!$("wz_id").value) $("wz_id").value = (v.name || ("vm" + v.vmid)).toLowerCase().replace(/[^a-z0-9_-]/g, "");
-  wizFillIp(v);
+  const ip = await wizFillIp(v);
+  if (ip && !$("wz_ssh").value.trim()) $("wz_ssh").value = ip;
+  if (ip) {
+    const ok = await wizTest();
+    if (ok && wizStep < 3) { wizStep = 3; wizShow(); }
+  }
 }
 async function wizFillIp(v) {
   const hint = $("wz_ip_hint");
@@ -533,10 +538,11 @@ async function wizFillIp(v) {
     if (r.ip) {
       if (!$("wz_ssh").value.trim()) $("wz_ssh").value = r.ip;
       hint.textContent = "IP from guest agent: " + r.ip;
-    } else {
-      hint.textContent = "no IP from guest agent" + (r.error ? " — " + r.error : " (agent not installed/running?)");
+      return r.ip;
     }
-  } catch (e) { hint.textContent = "IP lookup failed: " + e.message }
+    hint.textContent = "no IP from guest agent" + (r.error ? " — " + r.error : " (agent not installed/running?)");
+    return "";
+  } catch (e) { hint.textContent = "IP lookup failed: " + e.message; return "" }
 }
 function wizShow() {
   for (let i = 1; i <= 4; i++) $("wz_step" + i).style.display = i === wizStep ? "" : "none";
@@ -565,7 +571,7 @@ function wizNext() {
 function wizBack() { if (wizStep > 1) { wizStep--; wizShow(); } }
 async function wizTest() {
   const ssh = $("wz_ssh").value.trim();
-  if (!ssh) { $("wz_test_msg").textContent = "enter the SSH address first"; return }
+  if (!ssh) { $("wz_test_msg").textContent = "enter the SSH address first"; return false }
   $("wz_test_msg").textContent = "testing…";
   try {
     const r = await api("/api/hosts/testssh", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ssh})});
@@ -573,8 +579,11 @@ async function wizTest() {
       $("wz_test_msg").textContent = `key auth works: ${r.hostname} (os: ${r.os || "?"})`;
       if (!$("wz_name").value && r.hostname) $("wz_name").value = r.hostname;
       if (!$("wz_id").value && r.hostname) $("wz_id").value = r.hostname.toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    } else $("wz_test_msg").textContent = "failed: " + (r.error || "unknown");
+      return true;
+    }
+    $("wz_test_msg").textContent = "failed: " + (r.error || "unknown");
   } catch (e) { $("wz_test_msg").textContent = e.message }
+  return false;
 }
 async function wizSaveHost() {
   const host = wizHostObj();

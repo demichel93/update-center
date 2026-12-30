@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.10.1] - 2026-12-30
+
+### Changed
+- Add-host wizard auto-flow: picking a VM fills IP (guest agent), runs the SSH key test, and jumps straight to the auth step when key auth already works — only pick, Next, Finish left.
+
+### Verified
+- JS syntax, unslop detector 0, impeccable align 0, Python compile.
+
 ## [v0.10.0] - 2026-12-30
 
 ### Added

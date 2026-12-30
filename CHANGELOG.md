@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.9.2] - 2026-12-30
+
+### Fixed
+- Responsive table: below 1100 px the Actions column is no longer sticky (it was covering data); below 720 px VM/Stacks/Snapshots columns are hidden with a horizontal-scroll min-width; below 560 px only Host, Status and Actions remain (pending/reboot counts stay in the summary bar) so a 375 px phone view reads cleanly without overlap.
+
+### Verified
+- Chromium now available: `impeccable shot` at 375/768/1280/1920 and `impeccable measure align` (0 findings, 50 elements), unslop detector 0 findings, JS syntax, Python compile, batch test.
+
 ## [v0.9.1] - 2026-12-30
 
 ### Changed

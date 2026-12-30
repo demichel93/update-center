@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.9] - 2026-12-30
+
+### Changed
+- Deleting a host also clears its saved state and cached snapshot list.
+
+### Verified
+- Full check pass: Python compile, dashboard JS syntax, deploy script syntax, dependency batch test, host save/edit/delete and state/version smoke.
+
 ## [v0.2.8] - 2026-12-30
 
 ### Added

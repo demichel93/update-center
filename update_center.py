@@ -1028,6 +1028,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             CONFIG["hosts"] = [x for x in CONFIG.get("hosts", []) if x.get("id") != hid]
             HOSTS.pop(hid, None)
+            STATE.pop(hid, None)
+            with SNAP_LOCK:
+                SNAP_CACHE.pop(hid, None)
+            save_state()
             save_config()
             self._send(200, {"ok": True})
             return

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.12.1] - 2026-12-30
+
+### Fixed
+- Sticky Actions-column CSS was declared after the media queries, so it overrode the `max-width:1100px` rule and covered host text on phones; rule moved above the media queries.
+
+### Verified
+- Python compile, no unused functions, no duplicate ids, JS syntax, unslop detector 0, `impeccable measure align` 0 findings, 375/1280 screenshots inspected, dependency batch test.
+
 ## [v0.12.0] - 2026-12-30
 
 ### Added

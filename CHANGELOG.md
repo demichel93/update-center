@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.4.3] - 2026-12-30
+
+### Docs
+- unslop-anything UI review visit saved to `.unslop-anything/visits/2026-12-30-1255-dashboard.md` (score 16/24 Outpatient).
+
 ## [v0.4.2] - 2026-12-30
 
 ### Changed

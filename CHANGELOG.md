@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.8] - 2026-12-30
+
+### Added
+- **Add host wizard** (4 steps): pick a VM/container from the Proxmox API list (auto-fills vmid, node, type, name, id) or enter manually → details (ssh, os, self flag) → SSH setup with "Test connection" (key auth + hostname/OS detection) and optional one-time password key install → app selection → Finish saves the host, apps, bootstraps the key if a password was given, and probes it. New endpoints: `GET /api/pve/vms`, `POST /api/hosts/testssh`; probe now reports hostname.
+
 ## [v0.2.7] - 2026-12-30
 
 ### Added

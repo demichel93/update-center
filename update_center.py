@@ -214,6 +214,40 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
+def pve_vms():
+    """List VMs and containers from Proxmox for the add-host wizard."""
+    items = pve_api("GET", "/cluster/resources?type=vm") or []
+    out = []
+    for it in items:
+        if it.get("type") not in ("qemu", "lxc"):
+            continue
+        out.append({"vmid": it.get("vmid"), "name": it.get("name") or "",
+                    "node": it.get("node") or "", "type": it.get("type"),
+                    "status": it.get("status") or ""})
+    return sorted(out, key=lambda x: x["vmid"] or 0)
+
+
+def test_ssh(ssh_target):
+    """Try key-based ssh to an address that is not configured as a host yet."""
+    if not re.fullmatch(r"[A-Za-z0-9.:_-]+", ssh_target or ""):
+        return {"ok": False, "error": "invalid address"}
+    argv = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+            "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{ssh_target}",
+            "hostname; (. /etc/os-release 2>/dev/null; echo OS=$ID)"]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=25)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "timeout"}
+    if p.returncode != 0:
+        return {"ok": False, "error": (p.stdout + p.stderr).strip()[-200:]}
+    lines = [l.strip() for l in p.stdout.splitlines() if l.strip()]
+    os_id = ""
+    for l in lines:
+        if l.startswith("OS="):
+            os_id = l[3:]
+    return {"ok": True, "hostname": lines[0] if lines else "", "os": os_id}
+
+
 def ssh_public_key():
     """Return the app's SSH public key, generating the keypair on first use."""
     if not os.path.exists(SSH_KEY):
@@ -405,7 +439,8 @@ elif command -v zypper >/dev/null; then OS=suse
 else OS=unknown P=0 R=0; fi
 D=$(command -v docker >/dev/null && docker ps -aq --filter label=com.docker.compose.project 2>/dev/null | xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null | sort -u | wc -l || echo 0)
 U=$(cat /var/lib/auto-update/lastrun 2>/dev/null || echo 0)
-echo "OS=$OS;PENDING=$P;REBOOT=$R;STACKS=$D;LASTRUN=$U"
+HOSTN=$(hostname 2>/dev/null || echo "")
+echo "OS=$OS;PENDING=$P;REBOOT=$R;STACKS=$D;LASTRUN=$U;HOSTNAME=$HOSTN"
 """
 
 
@@ -878,6 +913,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"text": text, "offset": n, "status": run.get("status", "unknown")})
         elif p.path == "/api/apps":
             self._send(200, {k: v["name"] for k, v in APP_CATALOG.items()})
+        elif p.path == "/api/pve/vms":
+            try:
+                self._send(200, {"vms": pve_vms()})
+            except Exception as e:
+                self._send(200, {"vms": [], "error": str(e)})
         elif p.path == "/api/blockers":
             hid = q.get("host", [""])[0]
             self._send(200, {"blockers": snapshot_blockers(hid) if hid in HOSTS else []})
@@ -956,6 +996,9 @@ class Handler(BaseHTTPRequestHandler):
                 CONFIG["allow_cidrs"] = cidrs
             save_config()
             self._send(200, {"ok": True})
+            return
+        if p.path == "/api/hosts/testssh":
+            self._send(200, test_ssh(str(body.get("ssh") or "").strip()))
             return
         if p.path == "/api/hosts/save":
             hid = re.sub(r"[^A-Za-z0-9_-]", "", str((body.get("host") or {}).get("id") or "")).strip()

@@ -53,7 +53,7 @@
   <span class="meta" id="stamp"></span>
   <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
   <button onclick="updateBatch(true)" class="primary" title="Run every host in dependency order">Update all</button>
-  <button onclick="hostNew()">Add host</button>
+  <button onclick="wizOpen()">Add host</button>
   <button onclick="toggleSettings()">Settings</button>
   <button onclick="refreshAll()">Refresh all</button>
   <button onclick="logout()" title="Log out">Logout</button>
@@ -115,6 +115,56 @@
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
+  <div id="wizmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
+    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:480px; max-height:90vh; overflow:auto">
+      <b id="wz_title">Add host — 1/4</b>
+
+      <div id="wz_step1" style="margin-top:10px">
+        <label>Pick a VM from Proxmox (optional)<br>
+          <select id="wz_vm" style="width:100%" onchange="wizPickVM()"><option value="">— manual entry —</option></select>
+        </label>
+        <div id="wz_vms_hint" class="dim" style="font-size:12px; margin-top:6px"></div>
+      </div>
+
+      <div id="wz_step2" style="display:none; margin-top:10px">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 12px">
+          <label>ID<br><input id="wz_id" style="width:100%" placeholder="zabbix"></label>
+          <label>Name<br><input id="wz_name" style="width:100%"></label>
+          <label>vmid<br><input id="wz_vmid" style="width:100%"></label>
+          <label>node<br><input id="wz_node" style="width:100%"></label>
+          <label>type<br><select id="wz_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
+          <label>OS<br><select id="wz_os" style="width:100%"><option value="">auto</option><option value="debian">debian</option><option value="alma">alma</option><option value="suse">suse</option></select></label>
+          <label style="grid-column:span 2">SSH host/IP<br><input id="wz_ssh" style="width:100%" placeholder="192.168.100.191"></label>
+          <label style="grid-column:span 2"><input type="checkbox" id="wz_self"> this host (the update-center LXC itself)</label>
+        </div>
+      </div>
+
+      <div id="wz_step3" style="display:none; margin-top:10px">
+        <div class="dim" style="font-size:12px">Check that key auth works, or install the app's key now with the host's root password (used once, not stored).</div>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap">
+          <button onclick="wizTest()">Test connection</button>
+          <span id="wz_test_msg" class="dim" style="font-size:12px"></span>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:10px">
+          <input id="wz_pw" type="password" placeholder="root password (optional)" style="flex:1">
+          <button onclick="wizBootstrap()">Install SSH key</button>
+        </div>
+        <div id="wz_boot_msg" class="dim" style="font-size:12px; margin-top:6px"></div>
+      </div>
+
+      <div id="wz_step4" style="display:none; margin-top:10px">
+        <div class="dim" style="font-size:12px">Select well-known apps on this host (optional).</div>
+        <div id="wz_apps" style="margin-top:8px"></div>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-top:16px">
+        <button id="wz_back" onclick="wizBack()">Back</button>
+        <button id="wz_next" class="primary" onclick="wizNext()">Next</button>
+        <button onclick="wizClose()">Cancel</button>
+      </div>
+      <div id="wz_msg" class="dim" style="font-size:12px; margin-top:8px"></div>
+    </div>
+  </div>
   <div id="hostmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
     <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:460px; max-height:90vh; overflow:auto">
       <b id="host_title">Host</b>
@@ -316,17 +366,118 @@ async function changePassword() {
 }
 
 let hostEditing = null;
-function hostNew() {
-  hostEditing = null;
-  $("host_title").textContent = "Add host";
-  $("hf_id").disabled = false; $("hf_id").value = ""; $("hf_name").value = "";
-  $("hf_vmid").value = ""; $("hf_node").value = ""; $("hf_type").value = "qemu";
-  $("hf_ssh").value = ""; $("hf_os").value = ""; $("hf_excl").value = "";
-  $("hf_deps").value = ""; $("hf_postboot").value = ""; $("hf_verify").value = "";
-  $("hf_self").checked = false; $("hf_reboot").checked = true;
-  $("host_del").style.display = "none"; $("host_msg").textContent = "";
-  $("hostmodal").style.display = "flex";
+let wizStep = 1, wizVMs = [], wizSavedId = null;
+async function wizOpen() {
+  wizStep = 1; wizSavedId = null;
+  ["wz_id", "wz_name", "wz_vmid", "wz_node", "wz_ssh", "wz_pw", "wz_test_msg", "wz_boot_msg", "wz_msg"].forEach(id => $(id).value = "");
+  $("wz_type").value = "qemu"; $("wz_os").value = ""; $("wz_self").checked = false;
+  $("wz_vm").innerHTML = '<option value="">— manual entry —</option>';
+  $("wz_vms_hint").textContent = "loading Proxmox VMs…";
+  $("wz_apps").innerHTML = "";
+  $("wizmodal").style.display = "flex";
+  wizShow();
+  try {
+    const r = await api("/api/pve/vms");
+    wizVMs = r.vms || [];
+    if (r.error) $("wz_vms_hint").textContent = "Proxmox not available: " + r.error;
+    else if (!wizVMs.length) $("wz_vms_hint").textContent = "No VMs returned by Proxmox — fill details manually.";
+    else {
+      $("wz_vms_hint").textContent = "";
+      wizVMs.forEach(v => {
+        const o = document.createElement("option");
+        o.value = v.vmid;
+        o.textContent = `${v.vmid} — ${v.name || "?"} (${v.type}, ${v.status}) · ${v.node}`;
+        $("wz_vm").appendChild(o);
+      });
+    }
+  } catch (e) { $("wz_vms_hint").textContent = e.message }
 }
+function wizPickVM() {
+  const v = wizVMs.find(x => String(x.vmid) === $("wz_vm").value);
+  if (!v) return;
+  $("wz_vmid").value = v.vmid; $("wz_node").value = v.node; $("wz_type").value = v.type;
+  if (!$("wz_name").value) $("wz_name").value = v.name;
+  if (!$("wz_id").value) $("wz_id").value = (v.name || ("vm" + v.vmid)).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+}
+function wizShow() {
+  for (let i = 1; i <= 4; i++) $("wz_step" + i).style.display = i === wizStep ? "" : "none";
+  $("wz_title").textContent = `Add host — ${wizStep}/4`;
+  $("wz_next").textContent = wizStep === 4 ? "Finish" : "Next";
+  $("wz_back").style.display = wizStep === 1 ? "none" : "";
+  $("wz_msg").textContent = "";
+  if (wizStep === 4) wizLoadApps();
+}
+function wizClose() { $("wizmodal").style.display = "none"; }
+function wizHostObj() {
+  return {id: $("wz_id").value.trim(), name: $("wz_name").value.trim(), vmid: $("wz_vmid").value.trim(),
+    node: $("wz_node").value.trim(), type: $("wz_type").value, ssh: $("wz_ssh").value.trim(),
+    os: $("wz_os").value, self: $("wz_self").checked, allow_reboot: true};
+}
+function wizValidateStep2() {
+  if (!$("wz_id").value.trim()) return "ID is required";
+  if (!$("wz_self").checked && !$("wz_ssh").value.trim()) return "SSH host/IP is required (or tick 'this host')";
+  return "";
+}
+function wizNext() {
+  if (wizStep === 2) { const err = wizValidateStep2(); if (err) { $("wz_msg").textContent = err; return } }
+  if (wizStep === 4) { wizFinish(); return }
+  wizStep++; wizShow();
+}
+function wizBack() { if (wizStep > 1) { wizStep--; wizShow(); } }
+async function wizTest() {
+  const ssh = $("wz_ssh").value.trim();
+  if (!ssh) { $("wz_test_msg").textContent = "enter the SSH address first"; return }
+  $("wz_test_msg").textContent = "testing…";
+  try {
+    const r = await api("/api/hosts/testssh", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ssh})});
+    if (r.ok) {
+      $("wz_test_msg").textContent = `key auth works: ${r.hostname} (os: ${r.os || "?"})`;
+      if (!$("wz_name").value && r.hostname) $("wz_name").value = r.hostname;
+      if (!$("wz_id").value && r.hostname) $("wz_id").value = r.hostname.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (["debian", "ubuntu"].includes(r.os)) $("wz_os").value = "debian";
+      else if (["almalinux", "rhel", "centos", "rocky"].includes(r.os)) $("wz_os").value = "alma";
+    } else $("wz_test_msg").textContent = "failed: " + (r.error || "unknown");
+  } catch (e) { $("wz_test_msg").textContent = e.message }
+}
+async function wizSaveHost() {
+  const host = wizHostObj();
+  await api("/api/hosts/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({host})});
+  wizSavedId = host.id;
+  return host.id;
+}
+async function wizBootstrap() {
+  try {
+    const id = wizSavedId || await wizSaveHost();
+    $("wz_boot_msg").textContent = "verifying password…";
+    await api(`/api/hosts/${encodeURIComponent(id)}/bootstrap`, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({password: $("wz_pw").value})});
+    $("wz_boot_msg").textContent = "key installed";
+    $("wz_pw").value = "";
+  } catch (e) { $("wz_boot_msg").textContent = e.message }
+}
+async function wizLoadApps() {
+  try {
+    if (!APP_CATALOG_CACHE) APP_CATALOG_CACHE = await api("/api/apps");
+    $("wz_apps").innerHTML = Object.entries(APP_CATALOG_CACHE).map(([k, v]) =>
+      `<label style="display:block;margin:4px 0"><input type="checkbox" class="wzapp" value="${esc(k)}"> ${esc(v)}</label>`).join("");
+  } catch (e) { $("wz_msg").textContent = e.message }
+}
+async function wizFinish() {
+  $("wz_msg").textContent = "saving…";
+  try {
+    const id = await wizSaveHost();
+    const apps = [...document.querySelectorAll(".wzapp:checked")].map(c => c.value);
+    if (apps.length) await api(`/api/hosts/${encodeURIComponent(id)}/apps`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apps})});
+    if ($("wz_pw").value && $("wz_ssh").value.trim() && !$("wz_self").checked) {
+      try { await api(`/api/hosts/${encodeURIComponent(id)}/bootstrap`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: $("wz_pw").value})}); } catch (e) {}
+    }
+    toast("host " + id + " added");
+    wizClose();
+    await refreshAll();
+    probeHost(id);
+  } catch (e) { $("wz_msg").textContent = e.message }
+}
+
 function hostEditor(id) {
   const h = (STATE.hosts || []).find(x => x.id === id);
   if (!h) return;

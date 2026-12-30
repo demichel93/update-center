@@ -111,6 +111,10 @@
         <label><input type="checkbox" id="sm_n_batch"> batch summary</label>
       </div>
     </div>
+    <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+      <button onclick="testSmtp()">Send test email</button>
+      <span class="dim" id="sm_test_msg" style="font-size:12px"></span>
+    </div>
     <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
       <b>Network access lock</b>
       <div class="dim" style="font-size:12px; margin:4px 0 6px">
@@ -152,10 +156,8 @@
       <div class="dim" style="font-size:12px; margin:4px 0 6px">Add this key to /root/.ssh/authorized_keys on a host, or use the <b>Setup SSH</b> button next to it.</div>
       <input id="sm_pubkey" readonly style="width:100%; font-family:ui-monospace,Menlo,monospace; font-size:11px">
     </div>
-    <div style="margin-top:12px; display:flex; gap:8px">
-      <button class="primary" onclick="saveSettings(true)">Save & send test</button>
-      <button onclick="testSmtp()">Send test email</button>
-      <button onclick="saveSettings(false)">Save</button>
+    <div style="margin-top:12px; display:flex; gap:8px; align-items:center">
+      <button class="primary" onclick="saveSettings(false)">Save settings</button>
       <button onclick="toggleSettings()">Close</button>
       <span class="dim" id="sm_msg" style="align-self:center"></span>
     </div>
@@ -489,11 +491,11 @@ async function saveSettings(test) {
 }
 
 async function testSmtp() {
-  $("sm_msg").textContent = "sending test…";
+  $("sm_test_msg").textContent = "sending test…";
   try {
     const r = await api("/api/settings/test", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
-    $("sm_msg").textContent = r.ok ? "test email sent" : "test failed: " + r.msg;
-  } catch (e) { $("sm_msg").textContent = "error: " + e.message }
+    $("sm_test_msg").textContent = r.ok ? "test email sent" : "test failed: " + r.msg;
+  } catch (e) { $("sm_test_msg").textContent = "error: " + e.message }
 }
 
 async function logout() { await fetch("/api/logout", {method: "POST"}); location.reload(); }

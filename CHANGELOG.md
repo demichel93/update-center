@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.12.3] - 2026-12-30
+
+### Changed
+- SMTP test button moved out of the ambiguous footer row: "Send test email" + its own status line now sit right under the SMTP fields; footer is just "Save settings" / "Close".
+
+### Verified
+- JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.12.2] - 2026-12-30
 
 ### Added

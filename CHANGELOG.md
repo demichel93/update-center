@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.12.0] - 2026-12-30
+
+### Added
+- Dashboard follows the selected workflow: the host table shows only hosts in that workflow, in workflow order, with each host's workflow steps listed in the row; the summary shows "N host(s) in <workflow> of M". Picking a workflow filters immediately.
+
+### Verified
+- Preview in Chromium: selecting a custom workflow reduces the table to its hosts and updates the summary; JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.11.1] - 2026-12-30
 
 ### Fixed

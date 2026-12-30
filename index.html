@@ -82,7 +82,7 @@
   <div class="sp"></div>
   <span class="meta" id="stamp"></span>
   <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
-  <select id="wf_select" aria-label="Workflow to run" title="Workflow to run" style="max-width:240px"></select>
+  <select id="wf_select" aria-label="Workflow to run" title="Workflow to run" style="max-width:240px" onchange="render()"></select>
   <button onclick="runWorkflow()" class="primary" title="Run selected workflow">Run workflow</button>
   <button onclick="wfOpen()" title="Edit workflows">Workflows</button>
   <button onclick="wizOpen()">Add host</button>
@@ -338,10 +338,22 @@ function render() {
   $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
   const running = STATE.runs.find(r => r.status === "running");
   const checked = new Set([...document.querySelectorAll(".sel:checked")].map(c => c.value));
-  const hosts = STATE.hosts || [];
+  const allHosts = STATE.hosts || [];
+  const wf = (STATE.workflows || []).find(w => w.id === wsel.value) || null;
+  let hosts = allHosts;
+  let wfNote = "";
+  if (wf && (wf.steps || []).length) {
+    const acts = {};
+    wf.steps.forEach(s => { (acts[s.host] = acts[s.host] || []).push(s.action) });
+    hosts = Object.keys(acts).map(id => {
+      const h = allHosts.find(x => x.id === id);
+      return h ? {...h, _steps: acts[id]} : null;
+    }).filter(Boolean);
+    wfNote = ` in <b>${esc(wf.name)}</b>`;
+  }
   const pend = hosts.reduce((a, h) => a + (((h.probe || {}).pending) || 0), 0);
   const rebCount = hosts.filter(h => String((h.probe || {}).reboot) === "1").length;
-  $("summary").innerHTML = `<span><b>${hosts.length}</b> host${hosts.length === 1 ? "" : "s"}</span>
+  $("summary").innerHTML = `<span><b>${hosts.length}</b>${wfNote} host${hosts.length === 1 ? "" : "s"}${hosts.length !== allHosts.length ? ` <span class="dim">of ${allHosts.length}</span>` : ""}</span>
     <span><b>${pend}</b> updates pending</span><span><b>${rebCount}</b> reboot needed</span>`;
   $("rows").innerHTML = hosts.length ? hosts.map(h => {
     const p = h.probe || {};
@@ -354,10 +366,11 @@ function render() {
     const snaps = (h.snapshots || []).map(s => `<button onclick="rollback('${esc(h.id)}','${esc(s)}')" title="rollback to ${esc(s)}">${esc(s)}</button>`).join("") || `<span class="dim">–</span>`;
     const deps = (h.depends_on || []).length ? `<div class="dim">after: ${esc(h.depends_on.join(", "))}</div>` : "";
     const apps = (h.apps || []).length ? `<div class="dim">apps: ${esc(h.apps.join(", "))}</div>` : "";
+    const steps = (h._steps || []).length ? `<div class="dim">workflow: ${esc(h._steps.join(" → "))}</div>` : "";
     const id = esc(h.id);
     return `<tr>
       <td><input type="checkbox" class="sel" value="${id}" aria-label="Select ${esc(h.name)}"></td>
-      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}${h.os ? " · " + esc(h.os) : ""}</div></td>
+      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}${steps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}${h.os ? " · " + esc(h.os) : ""}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
       <td>${ago(p.lastrun)}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>

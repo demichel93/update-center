@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.5] - 2026-12-30
+
+### Fixed
+- `deploy-remote.sh` asks for the root password once: all ssh/scp calls share a ControlMaster socket, host key accepted automatically, and apt runs with `DEBIAN_FRONTEND=noninteractive` (no debconf dialog warnings).
+
 ## [v0.2.4] - 2026-12-30
 
 ### Fixed

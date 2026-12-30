@@ -117,6 +117,24 @@
       <div id="pw_msg" class="dim" style="font-size:12px; margin-top:6px"></div>
     </div>
     <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
+      <b>Proxmox API</b>
+      <div class="dim" style="font-size:12px; margin:4px 0 6px">
+        Used for snapshots, VM list and power actions. Token format: <span class="mono">user@realm!tokenid=secret</span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px 12px">
+        <label>URL<br><input id="pv_url" style="width:100%" placeholder="https://192.168.100.10:8006"></label>
+        <label>API token<br><input id="pv_token" type="password" style="width:100%" placeholder="(unchanged)"></label>
+        <label>Timeout (s)<br><input id="pv_timeout" type="number" min="1" max="60" style="width:100%"></label>
+        <label>Snapshot prefix<br><input id="pv_prefix" style="width:100%" placeholder="pre-update"></label>
+        <label>Keep snapshots<br><input id="pv_keep" type="number" min="1" max="20" style="width:100%"></label>
+        <label style="align-self:end"><input type="checkbox" id="pv_verify"> verify TLS certificate</label>
+      </div>
+      <div style="margin-top:8px; display:flex; gap:8px; align-items:center">
+        <button class="primary" onclick="savePve()">Save Proxmox</button>
+        <span id="pv_msg" class="dim" style="font-size:12px"></span>
+      </div>
+    </div>
+    <div style="margin-top:16px; border-top:1px solid var(--line); padding-top:12px">
       <b>SSH public key</b>
       <div class="dim" style="font-size:12px; margin:4px 0 6px">Add this key to /root/.ssh/authorized_keys on a host, or use the <b>Setup SSH</b> button next to it.</div>
       <input id="sm_pubkey" readonly style="width:100%; font-family:ui-monospace,Menlo,monospace; font-size:11px">
@@ -385,8 +403,30 @@ async function toggleSettings() {
       $("sm_cidrs").value = (r.allow_cidrs || []).join(", ");
       $("sm_client").textContent = r.client_ip || "";
       $("sm_pubkey").value = r.pubkey || "";
+      const pv = r.pve || {};
+      $("pv_url").value = pv.url || "";
+      $("pv_token").value = "";
+      $("pv_token").placeholder = r.has_token ? "(unchanged)" : "user@pam!tokenid=secret";
+      $("pv_timeout").value = pv.timeout ?? 8;
+      $("pv_prefix").value = pv.snapshot_prefix || "pre-update";
+      $("pv_keep").value = pv.keep_snapshots ?? 2;
+      $("pv_verify").checked = !!pv.verify_tls;
+      $("pv_msg").textContent = "";
     } catch (e) { toast(e.message) }
   } else el.style.display = "none";
+}
+
+async function savePve() {
+  const pve = {
+    url: $("pv_url").value.trim(), token: $("pv_token").value.trim(),
+    timeout: Number($("pv_timeout").value || 8), snapshot_prefix: $("pv_prefix").value.trim() || "pre-update",
+    keep_snapshots: Number($("pv_keep").value || 2), verify_tls: $("pv_verify").checked
+  };
+  try {
+    await api("/api/settings/pve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({pve})});
+    $("pv_msg").textContent = "saved";
+    refreshAll();
+  } catch (e) { $("pv_msg").textContent = e.message }
 }
 
 async function saveSettings(test) {
@@ -440,7 +480,7 @@ async function wizOpen() {
   try {
     const r = await api("/api/pve/vms");
     wizVMs = r.vms || [];
-    if (r.error) $("wz_vms_hint").textContent = "Proxmox not available: " + r.error;
+    if (r.error) $("wz_vms_hint").innerHTML = `Proxmox not available: ${esc(r.error)} <button onclick="wizClose(); toggleSettings()">Configure Proxmox</button>`;
     else if (!wizVMs.length) $("wz_vms_hint").textContent = "No VMs returned by Proxmox. Fill details manually.";
     else {
       $("wz_vms_hint").textContent = "";

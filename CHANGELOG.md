@@ -2,6 +2,12 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.8.0] - 2026-12-30
+
+### Added
+- **Proxmox API settings in the dashboard** (Settings → Proxmox API): URL, token (masked, blank keeps existing), verify TLS, timeout, snapshot prefix, keep snapshots — stored in `config.json` via `POST /api/settings/pve`; snapshot cache cleared on save; audit event `settings.pve`.
+- Add-host wizard shows a friendly error ("Proxmox host unreachable…") plus a **Configure Proxmox** button that opens Settings; PVE error strings centralised in `pve_error_text()`.
+
 ## [v0.7.0] - 2026-12-30
 
 ### Added

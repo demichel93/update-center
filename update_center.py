@@ -281,6 +281,21 @@ def workflows():
     return out
 
 
+def pve_error_text(e):
+    s = str(e)
+    if "not configured" in s:
+        return "not configured"
+    if "No route to host" in s:
+        return "Proxmox host unreachable (no route to host)"
+    if "Connection refused" in s:
+        return "Proxmox API connection refused (check port 8006)"
+    if "timed out" in s or "timeout" in s:
+        return "Proxmox API timed out"
+    if "401" in s:
+        return "Proxmox rejected the API token"
+    return s[:200]
+
+
 def pve_vms():
     """List VMs and containers from Proxmox for the add-host wizard."""
     items = pve_api("GET", "/cluster/resources?type=vm") or []
@@ -1076,16 +1091,20 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self._send(200, {"vms": pve_vms()})
             except Exception as e:
-                self._send(200, {"vms": [], "error": str(e)})
+                self._send(200, {"vms": [], "error": pve_error_text(e)})
         elif p.path == "/api/blockers":
             hid = q.get("host", [""])[0]
             self._send(200, {"blockers": snapshot_blockers(hid) if hid in HOSTS else []})
         elif p.path == "/api/settings":
             s = dict(CONFIG.get("smtp") or {})
             has_pw = bool(s.pop("password", ""))
+            pve_pub = {k: PVE.get(k, v) for k, v in
+                       (("url", ""), ("verify_tls", False), ("timeout", 8),
+                        ("snapshot_prefix", "pre-update"), ("keep_snapshots", 2))}
             self._send(200, {"smtp": s, "has_password": has_pw,
                              "allow_cidrs": CONFIG.get("allow_cidrs", []),
                              "client_ip": self.client_address[0],
+                             "pve": pve_pub, "has_token": bool(PVE.get("token")),
                              "pubkey": ssh_public_key()})
         else:
             self._send(404, {"error": "not found"})
@@ -1250,6 +1269,36 @@ class Handler(BaseHTTPRequestHandler):
             save_state()
             save_config()
             audit("host.delete", hid)
+            self._send(200, {"ok": True})
+            return
+        if p.path == "/api/settings/pve":
+            b = body.get("pve") or {}
+            url = str(b.get("url") or "").strip().rstrip("/")
+            if url and not re.match(r"^https?://", url):
+                self._send(400, {"error": "URL must start with http:// or https://"})
+                return
+            tok = str(b.get("token") or "").strip()
+            if tok and not re.match(r"^[^@\s]+@[^!\s]+![^=\s]+=", tok):
+                self._send(400, {"error": "token should look like user@pam!tokenid=secret"})
+                return
+            PVE["url"] = url
+            if tok:
+                PVE["token"] = tok
+            PVE["verify_tls"] = bool(b.get("verify_tls", PVE.get("verify_tls", False)))
+            try:
+                PVE["timeout"] = max(1, min(60, int(b.get("timeout") or 8)))
+            except (TypeError, ValueError):
+                PVE["timeout"] = 8
+            PVE["snapshot_prefix"] = (str(b.get("snapshot_prefix") or "pre-update").strip()[:40] or "pre-update")
+            try:
+                PVE["keep_snapshots"] = max(1, min(20, int(b.get("keep_snapshots") or 2)))
+            except (TypeError, ValueError):
+                PVE["keep_snapshots"] = 2
+            CONFIG["pve"] = PVE
+            save_config()
+            with SNAP_LOCK:
+                SNAP_CACHE.clear()
+            audit("settings.pve", f"url={url} verify_tls={PVE['verify_tls']} token={'set' if PVE.get('token') else 'empty'}")
             self._send(200, {"ok": True})
             return
         if p.path == "/api/settings/password":

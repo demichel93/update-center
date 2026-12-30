@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.2] - 2026-12-30
+
+### Added
+- Well-known apps: per-host **Apps** button opens a checklist (Pi-hole `pihole -up`, Tailscale, Node-RED, Homebridge, OctoPrint); selected apps run their update command inside the host update script before the reboot check, skipped when not installed. `GET /api/apps`, `POST /api/hosts/<id>/apps`; selection stored in host config `apps: []`.
+
 ## [v0.2.1] - 2026-12-30
 
 ### Added

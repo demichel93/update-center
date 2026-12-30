@@ -104,6 +104,18 @@
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
+  <div id="appsmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
+    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:340px">
+      <b>Applications on <span id="apps_host" class="mono"></span></b>
+      <p class="dim" style="font-size:12px">Selected apps run their update command during every update of this host.</p>
+      <div id="apps_list" style="margin-bottom:10px"></div>
+      <div style="display:flex; gap:8px">
+        <button class="primary" onclick="saveApps()">Save</button>
+        <button onclick="closeApps()">Cancel</button>
+      </div>
+      <div id="apps_msg" class="dim" style="margin-top:8px; font-size:12px"></div>
+    </div>
+  </div>
   <div id="bootmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
     <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:340px">
       <b>Install SSH key on <span id="boot_host" class="mono"></span></b>
@@ -159,9 +171,10 @@ function render() {
     const snaps = (h.snapshots || []).map(s => `<button onclick="rollback('${esc(h.id)}','${esc(s)}')" title="rollback to ${esc(s)}">${esc(s)}</button>`).join("") || `<span class="dim">–</span>`;
     const btn = (action, label, cls, extra) => `<button class="${cls||""}" onclick="${action}('${esc(h.id)}'${extra||""})" ${running ? "disabled" : ""}>${label}</button>`;
     const deps = (h.depends_on || []).length ? `<div class="dim">after: ${esc(h.depends_on.join(", "))}</div>` : "";
+    const apps = (h.apps || []).length ? `<div class="dim">apps: ${esc(h.apps.join(", "))}</div>` : "";
     return `<tr>
       <td><input type="checkbox" class="sel" value="${esc(h.id)}"></td>
-      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}</div></td>
+      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
       <td>${ago(p.lastrun || (p.la !== undefined ? Number(p.la) : 0))}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
@@ -171,6 +184,7 @@ function render() {
         ${btn("updateHost", "Update", "primary", "")}
         ${btn("updateHostNoSnap", "Update, no snapshot", "", "")}
         ${btn("installScript", "Push script", "", "")}
+        ${btn("appsEditor", "Apps", "", "")}
         ${btn("bootstrapHost", "Setup SSH", "", "")}
       </div></td>
     </tr>`;
@@ -250,6 +264,31 @@ async function saveSettings(test) {
 }
 
 async function logout() { await fetch("/api/logout", {method: "POST"}); location.reload(); }
+
+let appsHost = null, APP_CATALOG_CACHE = null;
+async function appsEditor(id) {
+  appsHost = id;
+  try {
+    if (!APP_CATALOG_CACHE) APP_CATALOG_CACHE = await api("/api/apps");
+    const sel = (STATE.hosts.find(h => h.id === id) || {}).apps || [];
+    $("apps_host").textContent = id;
+    $("apps_list").innerHTML = Object.entries(APP_CATALOG_CACHE).map(([k, v]) =>
+      `<label style="display:block;margin:4px 0"><input type="checkbox" class="appsel" value="${esc(k)}" ${sel.includes(k) ? "checked" : ""}> ${esc(v)}</label>`).join("");
+    $("apps_msg").textContent = "";
+    $("appsmodal").style.display = "flex";
+  } catch (e) { toast(e.message) }
+}
+function closeApps() { $("appsmodal").style.display = "none"; appsHost = null; }
+async function saveApps() {
+  const apps = [...document.querySelectorAll(".appsel:checked")].map(c => c.value);
+  try {
+    await api(`/api/hosts/${encodeURIComponent(appsHost)}/apps`, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({apps})});
+    toast("apps saved");
+    closeApps();
+    refreshAll();
+  } catch (e) { $("apps_msg").textContent = e.message }
+}
 
 let bootHost = null;
 function bootstrapHost(id) {

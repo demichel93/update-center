@@ -344,6 +344,8 @@ if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
   done
 fi
 
+# APPS_HOOK
+
 date +%s > "$STATE/lastrun"
 if [ "$REBOOT_NEEDED" = 1 ] && [ "$ALLOW_REBOOT" = 1 ]; then
   log "reboot required, rebooting"; touch "$STATE/reboot-pending"; sync; systemctl reboot
@@ -371,14 +373,45 @@ echo "OS=$OS;PENDING=$P;REBOOT=$R;STACKS=$D;LASTRUN=$U"
 """
 
 
+APP_CATALOG = {
+    "pihole": {"name": "Pi-hole", "detect": "command -v pihole >/dev/null 2>&1",
+               "update": "pihole -up"},
+    "tailscale": {"name": "Tailscale", "detect": "command -v tailscale >/dev/null 2>&1",
+                  "update": "tailscale update --yes"},
+    "node-red": {"name": "Node-RED (npm global)", "detect": "command -v node-red >/dev/null 2>&1",
+                 "update": "npm update -g node-red"},
+    "homebridge": {"name": "Homebridge (npm global)", "detect": "command -v homebridge >/dev/null 2>&1",
+                   "update": "npm update -g homebridge"},
+    "octoprint": {"name": "OctoPrint (pip)", "detect": "command -v octoprint >/dev/null 2>&1",
+                  "update": "pip install --upgrade octoprint"},
+}
+
+
+def build_script(cfg):
+    """Host update script, plus the app-update block for the apps selected on this host."""
+    block = ""
+    for name in cfg.get("apps") or []:
+        spec = APP_CATALOG.get(name)
+        if not spec:
+            continue
+        block += (f'if {spec["detect"]}; then log "app {name}: updating"; '
+                  f'{spec["update"]} || log "FAILED app {name}"; '
+                  f'else log "app {name}: not installed, skipped"; fi\n')
+    if block:
+        block = 'log "updating selected apps"\n' + block
+    return AUTO_UPDATE_SH.replace("# APPS_HOOK", block)
+
+
 def install_script(host, env_lines=None):
+    cfg = HOSTS[host]
+    script = build_script(cfg)
     if is_self(host):
         # written by the service user; executed via sudo (see deploy scripts)
         with open(SELF_SCRIPT, "w") as f:
-            f.write("#!/bin/bash\n" + "".join(e + "\n" for e in (env_lines or [])) + "\n" + AUTO_UPDATE_SH)
+            f.write("#!/bin/bash\n" + "".join(e + "\n" for e in (env_lines or [])) + "\n" + script)
         os.chmod(SELF_SCRIPT, 0o700)
         return 0, "installed"
-    payload = base64.b64encode(AUTO_UPDATE_SH.encode()).decode()
+    payload = base64.b64encode(script.encode()).decode()
     cmd = (f"echo {payload} | base64 -d > /usr/local/sbin/auto-update.sh && "
            "chmod 755 /usr/local/sbin/auto-update.sh && echo installed")
     return ssh_exec(host, cmd, timeout=60)
@@ -762,6 +795,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ssh": h.get("ssh"), "os": h.get("os", ""), "probe": st.get("probe"),
                 "last_run": st.get("last_run"),
                 "depends_on": h.get("depends_on", []),
+                "apps": h.get("apps", []),
                 "self": bool(h.get("self")),
                 "snapshots": [s["name"] for s in snapshots(hid)] if PVE.get("url") and h.get("vmid") else [],
             })
@@ -789,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
             text, n = run_log(run_id, offset)
             run = RUN_STORE.get(run_id, {})
             self._send(200, {"text": text, "offset": n, "status": run.get("status", "unknown")})
+        elif p.path == "/api/apps":
+            self._send(200, {k: v["name"] for k, v in APP_CATALOG.items()})
         elif p.path == "/api/blockers":
             hid = q.get("host", [""])[0]
             self._send(200, {"blockers": snapshot_blockers(hid) if hid in HOSTS else []})
@@ -884,7 +920,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send(409, {"error": str(e)})
             return
-        m = re.match(r"^/api/hosts/([^/]+)/(probe|update|install|rollback|bootstrap)$", p.path)
+        m = re.match(r"^/api/hosts/([^/]+)/(probe|update|install|rollback|bootstrap|apps)$", p.path)
         if not m:
             self._send(404, {"error": "not found"})
             return
@@ -905,6 +941,15 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(409, {"error": str(e)})
                     return
                 self._send(200, {"run": rid})
+            elif action == "apps":
+                unknown = [a for a in (body.get("apps") or []) if a not in APP_CATALOG]
+                if unknown:
+                    self._send(400, {"error": f"unknown apps: {unknown}"})
+                    return
+                apps = list(dict.fromkeys(body.get("apps") or []))
+                HOSTS[hid]["apps"] = apps
+                save_config()
+                self._send(200, {"ok": True, "apps": apps})
             elif action == "bootstrap":
                 ok, out = bootstrap_host(hid, body.get("password") or "")
                 self._send(200 if ok else 400, {"ok": ok, "out": out})

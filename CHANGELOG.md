@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.2.7] - 2026-12-30
+
+### Added
+- Host editor in the dashboard: **Add host** button + **Edit** button per row (modal with id, name, vmid, node, type qemu/lxc, ssh, os, exclude packages, depends_on, postboot, verify services, self, allow reboot; Delete with dependency check). `POST /api/hosts/save`, `POST /api/hosts/delete`; config saved to disk.
+
+### Changed
+- `config.example.json` ships with an empty `hosts` list (no example rows appear on fresh deploy).
+
 ## [v0.2.6] - 2026-12-30
 
 ### Added

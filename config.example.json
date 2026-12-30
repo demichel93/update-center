@@ -25,48 +25,5 @@
     "snapshot_prefix": "pre-update",
     "keep_snapshots": 2
   },
-  "hosts": [
-    {
-      "id": "self",
-      "name": "update-center LXC (this container)",
-      "self": true,
-      "type": "lxc",
-      "vmid": 190,
-      "node": "pve",
-      "os": "debian",
-      "allow_reboot": true
-    },
-    {
-      "id": "zabbix",
-      "name": "Zabbix appliance",
-      "vmid": 105,
-      "node": "pve",
-      "ssh": "192.168.100.191",
-      "os": "alma",
-      "allow_reboot": true,
-      "exclude_pkgs": "zabbix*",
-      "postboot": ["mysqld", "zabbix-server"],
-      "verify_services": ["zabbix-server"]
-    },
-    {
-      "id": "debian1",
-      "name": "Debian VM",
-      "vmid": 101,
-      "node": "pve",
-      "ssh": "192.168.100.50",
-      "os": "debian",
-      "allow_reboot": true,
-      "apps": ["pihole"]
-    },
-    {
-      "id": "gfxc",
-      "name": "VM with GPU passthrough (no snapshots)",
-      "vmid": 110,
-      "node": "pve",
-      "ssh": "192.168.100.60",
-      "os": "debian",
-      "allow_reboot": true,
-      "depends_on": ["debian1"]
-    }
-  ]
+  "hosts": []
 }

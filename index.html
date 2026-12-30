@@ -53,6 +53,7 @@
   <span class="meta" id="stamp"></span>
   <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
   <button onclick="updateBatch(true)" class="primary" title="Run every host in dependency order">Update all</button>
+  <button onclick="hostNew()">Add host</button>
   <button onclick="toggleSettings()">Settings</button>
   <button onclick="refreshAll()">Refresh all</button>
   <button onclick="logout()" title="Log out">Logout</button>
@@ -114,6 +115,32 @@
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
+  <div id="hostmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
+    <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:460px; max-height:90vh; overflow:auto">
+      <b id="host_title">Host</b>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; margin-top:10px">
+        <label>ID<br><input id="hf_id" style="width:100%" placeholder="zabbix"></label>
+        <label>Name<br><input id="hf_name" style="width:100%" placeholder="Zabbix appliance"></label>
+        <label>vmid<br><input id="hf_vmid" style="width:100%" placeholder="105"></label>
+        <label>node<br><input id="hf_node" style="width:100%" placeholder="pve"></label>
+        <label>type<br><select id="hf_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
+        <label>SSH host/IP<br><input id="hf_ssh" style="width:100%" placeholder="192.168.100.191"></label>
+        <label>OS<br><select id="hf_os" style="width:100%"><option value="">auto</option><option value="debian">debian</option><option value="alma">alma</option><option value="suse">suse</option></select></label>
+        <label>Exclude packages<br><input id="hf_excl" style="width:100%" placeholder="zabbix*"></label>
+        <label>Depends on (comma)<br><input id="hf_deps" style="width:100%" placeholder="debian1"></label>
+        <label>Post-boot services (comma)<br><input id="hf_postboot" style="width:100%" placeholder="mysqld, zabbix-server"></label>
+        <label style="grid-column:span 2">Verify services (comma)<br><input id="hf_verify" style="width:100%" placeholder="zabbix-server"></label>
+        <label><input type="checkbox" id="hf_self"> this host (update-center LXC itself)</label>
+        <label><input type="checkbox" id="hf_reboot"> allow reboot</label>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:12px">
+        <button class="primary" onclick="saveHost()">Save</button>
+        <button onclick="deleteHost()" id="host_del" class="danger">Delete</button>
+        <button onclick="closeHost()">Cancel</button>
+      </div>
+      <div id="host_msg" class="dim" style="margin-top:8px; font-size:12px"></div>
+    </div>
+  </div>
   <div id="appsmodal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:20; align-items:center; justify-content:center">
     <div style="background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; width:340px">
       <b>Applications on <span id="apps_host" class="mono"></span></b>
@@ -195,6 +222,7 @@ function render() {
         ${btn("updateHostNoSnap", "Update, no snapshot", "", "")}
         ${btn("installScript", "Push script", "", "")}
         ${btn("appsEditor", "Apps", "", "")}
+        ${btn("hostEditor", "Edit", "", "")}
         ${btn("bootstrapHost", "Setup SSH", "", "")}
       </div></td>
     </tr>`;
@@ -285,6 +313,56 @@ async function changePassword() {
     $("pw_msg").textContent = "password changed";
     $("pw_cur").value = ""; $("pw_new").value = ""; $("pw_new2").value = "";
   } catch (e) { $("pw_msg").textContent = e.message }
+}
+
+let hostEditing = null;
+function hostNew() {
+  hostEditing = null;
+  $("host_title").textContent = "Add host";
+  $("hf_id").disabled = false; $("hf_id").value = ""; $("hf_name").value = "";
+  $("hf_vmid").value = ""; $("hf_node").value = ""; $("hf_type").value = "qemu";
+  $("hf_ssh").value = ""; $("hf_os").value = ""; $("hf_excl").value = "";
+  $("hf_deps").value = ""; $("hf_postboot").value = ""; $("hf_verify").value = "";
+  $("hf_self").checked = false; $("hf_reboot").checked = true;
+  $("host_del").style.display = "none"; $("host_msg").textContent = "";
+  $("hostmodal").style.display = "flex";
+}
+function hostEditor(id) {
+  const h = (STATE.hosts || []).find(x => x.id === id);
+  if (!h) return;
+  hostEditing = id;
+  $("host_title").textContent = "Edit host " + id;
+  $("hf_id").value = h.id; $("hf_id").disabled = true; $("hf_name").value = h.name || "";
+  $("hf_vmid").value = h.vmid ?? ""; $("hf_node").value = h.node || ""; $("hf_type").value = h.type === "lxc" ? "lxc" : "qemu";
+  $("hf_ssh").value = h.ssh || ""; $("hf_os").value = h.os || ""; $("hf_excl").value = h.exclude_pkgs || "";
+  $("hf_deps").value = (h.depends_on || []).join(", ");
+  $("hf_postboot").value = (h.postboot || []).join(", ");
+  $("hf_verify").value = (h.verify_services || []).join(", ");
+  $("hf_self").checked = !!h.self; $("hf_reboot").checked = h.allow_reboot !== false;
+  $("host_del").style.display = ""; $("host_msg").textContent = "";
+  $("hostmodal").style.display = "flex";
+}
+function closeHost() { $("hostmodal").style.display = "none"; hostEditing = null; }
+const csv = v => v.split(",").map(x => x.trim()).filter(Boolean);
+async function saveHost() {
+  const host = {
+    id: $("hf_id").value.trim(), name: $("hf_name").value.trim(), vmid: $("hf_vmid").value.trim(),
+    node: $("hf_node").value.trim(), type: $("hf_type").value, ssh: $("hf_ssh").value.trim(),
+    os: $("hf_os").value, exclude_pkgs: $("hf_excl").value.trim(), depends_on: csv($("hf_deps").value),
+    postboot: csv($("hf_postboot").value), verify_services: csv($("hf_verify").value),
+    self: $("hf_self").checked, allow_reboot: $("hf_reboot").checked
+  };
+  try {
+    await api("/api/hosts/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({host})});
+    toast("host saved"); closeHost(); refreshAll();
+  } catch (e) { $("host_msg").textContent = e.message }
+}
+async function deleteHost() {
+  if (!hostEditing || !confirm("Delete host " + hostEditing + "?")) return;
+  try {
+    await api("/api/hosts/delete", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: hostEditing})});
+    toast("host deleted"); closeHost(); refreshAll();
+  } catch (e) { $("host_msg").textContent = e.message }
 }
 
 let appsHost = null, APP_CATALOG_CACHE = null;

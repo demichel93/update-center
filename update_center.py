@@ -88,6 +88,42 @@ def ip_allowed(ip):
     return False
 
 
+def clean_host(data, existing=None):
+    hid = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("id") or "")).strip()
+    if not hid:
+        raise ValueError("id is required")
+    if existing is None and hid in HOSTS:
+        raise ValueError(f"host '{hid}' already exists")
+    h = {"id": hid, "name": str(data.get("name") or hid)[:100],
+         "os": str(data.get("os") or "")[:20], "allow_reboot": bool(data.get("allow_reboot", True))}
+    if data.get("self"):
+        h["self"] = True
+    else:
+        ssh = str(data.get("ssh") or "").strip()
+        if not ssh:
+            raise ValueError("ssh address is required (or mark the host as 'self')")
+        h["ssh"] = ssh[:100]
+    if data.get("vmid") not in (None, ""):
+        try:
+            h["vmid"] = int(data["vmid"])
+        except (TypeError, ValueError):
+            raise ValueError("vmid must be a number")
+    if data.get("node"):
+        h["node"] = str(data["node"])[:50]
+    if data.get("type") == "lxc":
+        h["type"] = "lxc"
+    if data.get("exclude_pkgs"):
+        h["exclude_pkgs"] = str(data["exclude_pkgs"])[:200]
+    for key in ("postboot", "verify_services", "depends_on"):
+        if isinstance(data.get(key), list) and data[key]:
+            h[key] = [str(x) for x in data[key]]
+    if "recreate" in data:
+        h["recreate"] = 1 if data["recreate"] else 0
+    if existing and existing.get("apps"):
+        h["apps"] = existing["apps"]
+    return h
+
+
 def save_config():
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w") as f:
@@ -805,6 +841,11 @@ class Handler(BaseHTTPRequestHandler):
                 "last_run": st.get("last_run"),
                 "depends_on": h.get("depends_on", []),
                 "apps": h.get("apps", []),
+                "exclude_pkgs": h.get("exclude_pkgs", ""),
+                "postboot": h.get("postboot", []),
+                "verify_services": h.get("verify_services", []),
+                "type": h.get("type", ""),
+                "allow_reboot": bool(h.get("allow_reboot", True)),
                 "self": bool(h.get("self")),
                 "snapshots": [s["name"] for s in snapshots(hid)] if PVE.get("url") and h.get("vmid") else [],
             })
@@ -913,6 +954,37 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(400, {"error": f"your current IP {client} would be locked out; add it or its subnet first"})
                     return
                 CONFIG["allow_cidrs"] = cidrs
+            save_config()
+            self._send(200, {"ok": True})
+            return
+        if p.path == "/api/hosts/save":
+            hid = re.sub(r"[^A-Za-z0-9_-]", "", str((body.get("host") or {}).get("id") or "")).strip()
+            try:
+                if hid in HOSTS:
+                    h = clean_host(body.get("host") or {}, existing=HOSTS[hid])
+                    HOSTS[hid].clear()
+                    HOSTS[hid].update(h)
+                else:
+                    h = clean_host(body.get("host") or {})
+                    CONFIG.setdefault("hosts", []).append(h)
+                    HOSTS[h["id"]] = h
+            except ValueError as e:
+                self._send(400, {"error": str(e)})
+                return
+            save_config()
+            self._send(200, {"ok": True, "id": h["id"]})
+            return
+        if p.path == "/api/hosts/delete":
+            hid = str(body.get("id") or "")
+            if hid not in HOSTS:
+                self._send(404, {"error": "unknown host"})
+                return
+            deps = [x["id"] for x in HOSTS.values() if hid in (x.get("depends_on") or [])]
+            if deps:
+                self._send(409, {"error": f"used as dependency by: {', '.join(deps)}"})
+                return
+            CONFIG["hosts"] = [x for x in CONFIG.get("hosts", []) if x.get("id") != hid]
+            HOSTS.pop(hid, None)
             save_config()
             self._send(200, {"ok": True})
             return

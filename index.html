@@ -133,7 +133,7 @@
           <label>vmid<br><input id="wz_vmid" style="width:100%"></label>
           <label>node<br><input id="wz_node" style="width:100%"></label>
           <label>type<br><select id="wz_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
-          <label>OS<br><select id="wz_os" style="width:100%"><option value="">auto</option><option value="debian">debian</option><option value="alma">alma</option><option value="suse">suse</option></select></label>
+          <label>OS<div class="dim" style="font-size:12px; padding-top:6px">detected automatically on Check</div></label>
           <label style="grid-column:span 2">SSH host/IP<br><input id="wz_ssh" style="width:100%" placeholder="192.168.100.191"></label>
           <label style="grid-column:span 2"><input type="checkbox" id="wz_self"> this host (the update-center LXC itself)</label>
         </div>
@@ -175,7 +175,6 @@
         <label>node<br><input id="hf_node" style="width:100%" placeholder="pve"></label>
         <label>type<br><select id="hf_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
         <label>SSH host/IP<br><input id="hf_ssh" style="width:100%" placeholder="192.168.100.191"></label>
-        <label>OS<br><select id="hf_os" style="width:100%"><option value="">auto</option><option value="debian">debian</option><option value="alma">alma</option><option value="suse">suse</option></select></label>
         <label>Exclude packages<br><input id="hf_excl" style="width:100%" placeholder="zabbix*"></label>
         <label>Depends on (comma)<br><input id="hf_deps" style="width:100%" placeholder="debian1"></label>
         <label>Post-boot services (comma)<br><input id="hf_postboot" style="width:100%" placeholder="mysqld, zabbix-server"></label>
@@ -261,7 +260,7 @@ function render() {
     const apps = (h.apps || []).length ? `<div class="dim">apps: ${esc(h.apps.join(", "))}</div>` : "";
     return `<tr>
       <td><input type="checkbox" class="sel" value="${esc(h.id)}"></td>
-      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}</div></td>
+      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}${h.os ? " · " + esc(h.os) : ""}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
       <td>${ago(p.lastrun)}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
@@ -370,7 +369,7 @@ let wizStep = 1, wizVMs = [], wizSavedId = null;
 async function wizOpen() {
   wizStep = 1; wizSavedId = null;
   ["wz_id", "wz_name", "wz_vmid", "wz_node", "wz_ssh", "wz_pw", "wz_test_msg", "wz_boot_msg", "wz_msg"].forEach(id => $(id).value = "");
-  $("wz_type").value = "qemu"; $("wz_os").value = ""; $("wz_self").checked = false;
+  $("wz_type").value = "qemu"; $("wz_self").checked = false;
   $("wz_vm").innerHTML = '<option value="">— manual entry —</option>';
   $("wz_vms_hint").textContent = "loading Proxmox VMs…";
   $("wz_apps").innerHTML = "";
@@ -411,7 +410,7 @@ function wizClose() { $("wizmodal").style.display = "none"; }
 function wizHostObj() {
   return {id: $("wz_id").value.trim(), name: $("wz_name").value.trim(), vmid: $("wz_vmid").value.trim(),
     node: $("wz_node").value.trim(), type: $("wz_type").value, ssh: $("wz_ssh").value.trim(),
-    os: $("wz_os").value, self: $("wz_self").checked, allow_reboot: true};
+    self: $("wz_self").checked, allow_reboot: true};
 }
 function wizValidateStep2() {
   if (!$("wz_id").value.trim()) return "ID is required";
@@ -434,8 +433,6 @@ async function wizTest() {
       $("wz_test_msg").textContent = `key auth works: ${r.hostname} (os: ${r.os || "?"})`;
       if (!$("wz_name").value && r.hostname) $("wz_name").value = r.hostname;
       if (!$("wz_id").value && r.hostname) $("wz_id").value = r.hostname.toLowerCase().replace(/[^a-z0-9_-]/g, "");
-      if (["debian", "ubuntu"].includes(r.os)) $("wz_os").value = "debian";
-      else if (["almalinux", "rhel", "centos", "rocky"].includes(r.os)) $("wz_os").value = "alma";
     } else $("wz_test_msg").textContent = "failed: " + (r.error || "unknown");
   } catch (e) { $("wz_test_msg").textContent = e.message }
 }
@@ -485,7 +482,7 @@ function hostEditor(id) {
   $("host_title").textContent = "Edit host " + id;
   $("hf_id").value = h.id; $("hf_id").disabled = true; $("hf_name").value = h.name || "";
   $("hf_vmid").value = h.vmid ?? ""; $("hf_node").value = h.node || ""; $("hf_type").value = h.type === "lxc" ? "lxc" : "qemu";
-  $("hf_ssh").value = h.ssh || ""; $("hf_os").value = h.os || ""; $("hf_excl").value = h.exclude_pkgs || "";
+  $("hf_ssh").value = h.ssh || ""; $("hf_excl").value = h.exclude_pkgs || "";
   $("hf_deps").value = (h.depends_on || []).join(", ");
   $("hf_postboot").value = (h.postboot || []).join(", ");
   $("hf_verify").value = (h.verify_services || []).join(", ");
@@ -499,7 +496,7 @@ async function saveHost() {
   const host = {
     id: $("hf_id").value.trim(), name: $("hf_name").value.trim(), vmid: $("hf_vmid").value.trim(),
     node: $("hf_node").value.trim(), type: $("hf_type").value, ssh: $("hf_ssh").value.trim(),
-    os: $("hf_os").value, exclude_pkgs: $("hf_excl").value.trim(), depends_on: csv($("hf_deps").value),
+    exclude_pkgs: $("hf_excl").value.trim(), depends_on: csv($("hf_deps").value),
     postboot: csv($("hf_postboot").value), verify_services: csv($("hf_verify").value),
     self: $("hf_self").checked, allow_reboot: $("hf_reboot").checked
   };

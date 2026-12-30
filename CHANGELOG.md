@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.3.1] - 2026-12-30
+
+### Changed
+- OS is auto-detected: probe result (`apt`→debian, `dnf`→alma, `zypper`→suse) is shown as the host's OS; OS selectors removed from the add-host wizard and edit form. Detected OS shown next to the host address.
+
 ## [v0.3.0] - 2026-12-30
 
 ### Performance

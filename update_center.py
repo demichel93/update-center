@@ -883,7 +883,8 @@ class Handler(BaseHTTPRequestHandler):
             st = STATE.get(hid, {})
             out["hosts"].append({
                 "id": hid, "name": h.get("name", hid), "vmid": h.get("vmid"), "node": h.get("node"),
-                "ssh": h.get("ssh"), "os": h.get("os", ""), "probe": st.get("probe"),
+                "ssh": h.get("ssh"), "probe": st.get("probe"),
+                "os": (st.get("probe") or {}).get("os") or h.get("os", ""),
                 "last_run": st.get("last_run"),
                 "depends_on": h.get("depends_on", []),
                 "apps": h.get("apps", []),

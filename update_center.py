@@ -12,6 +12,7 @@ import re
 import secrets
 import shlex
 import smtplib
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -102,6 +103,8 @@ def clean_host(data, existing=None):
         ssh = str(data.get("ssh") or "").strip()
         if not ssh:
             raise ValueError("ssh address is required (or mark the host as 'self')")
+        if not re.fullmatch(r"[A-Za-z0-9._:\[\]-]{1,100}", ssh):
+            raise ValueError("ssh address may contain only letters, digits, . : _ - and [ ]")
         h["ssh"] = ssh[:100]
     if data.get("vmid") not in (None, ""):
         try:
@@ -109,11 +112,17 @@ def clean_host(data, existing=None):
         except (TypeError, ValueError):
             raise ValueError("vmid must be a number")
     if data.get("node"):
-        h["node"] = str(data["node"])[:50]
+        node = str(data["node"]).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,50}", node):
+            raise ValueError("node may contain only letters, digits, . _ and -")
+        h["node"] = node
     if data.get("type") == "lxc":
         h["type"] = "lxc"
     if data.get("exclude_pkgs"):
-        h["exclude_pkgs"] = str(data["exclude_pkgs"])[:200]
+        ex = str(data["exclude_pkgs"]).strip()
+        if not re.fullmatch(r"[A-Za-z0-9@*_.:+,-]{0,200}", ex):
+            raise ValueError("exclude_pkgs may contain only letters, digits and @ * _ . : + , -")
+        h["exclude_pkgs"] = ex
     if data.get("docker_user"):
         du = str(data["docker_user"]).strip()
         if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", du):
@@ -121,7 +130,12 @@ def clean_host(data, existing=None):
         h["docker_user"] = du
     for key in ("postboot", "verify_services", "depends_on"):
         if isinstance(data.get(key), list) and data[key]:
-            h[key] = [str(x) for x in data[key]]
+            vals = [str(x).strip() for x in data[key]]
+            if key != "depends_on":
+                for v in vals:
+                    if not re.fullmatch(r"[A-Za-z0-9@_.-]{1,80}", v):
+                        raise ValueError(f"{key}: invalid service name '{v}'")
+            h[key] = vals
     if "recreate" in data:
         h["recreate"] = 1 if data["recreate"] else 0
     if existing and existing.get("apps"):
@@ -314,7 +328,7 @@ def ssh_argv(host):
             "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{HOSTS[host]['ssh']}"]
 
 
-SELF_SCRIPT = "/var/lib/update-center/self-update.sh"
+SELF_HELPER = "/usr/local/libexec/uc-self-update"
 
 
 def is_self(host):
@@ -551,10 +565,32 @@ def pve_vm_ip(node, vmid, kind):
     return cands[0] if cands else ""
 
 
+def target_allowed(target):
+    """Allow SSH test targets only if they resolve exclusively to private/loopback/link-local addresses."""
+    if not re.fullmatch(r"[A-Za-z0-9._:\[\]-]{1,100}", target or ""):
+        return False
+    try:
+        infos = socket.getaddrinfo(target.replace("[", "").replace("]", ""), 22, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not (ip.is_private or ip.is_loopback or ip.is_link_local):
+            return False
+    return True
+
+
 def test_ssh(ssh_target):
     """Try key-based ssh to an address that is not configured as a host yet."""
-    if not re.fullmatch(r"[A-Za-z0-9.:_-]+", ssh_target or ""):
-        return {"ok": False, "error": "invalid address"}
+    if not target_allowed(ssh_target):
+        return {"ok": False, "error": "target must resolve to a private/loopback/link-local address"}
     argv = ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
             "-o", "StrictHostKeyChecking=accept-new", f"{SSH_USER}@{ssh_target}",
             "hostname; (. /etc/os-release 2>/dev/null; echo OS=$ID)"]
@@ -838,11 +874,8 @@ def install_script(host, env_lines=None):
     cfg = HOSTS[host]
     script = build_script(cfg)
     if is_self(host):
-        # written by the service user; executed via sudo (see deploy scripts)
-        with open(SELF_SCRIPT, "w") as f:
-            f.write("#!/bin/bash\n" + "".join(e + "\n" for e in (env_lines or [])) + "\n" + script)
-        os.chmod(SELF_SCRIPT, 0o700)
-        return 0, "installed"
+        # executed through the root-owned helper installed by the deploy scripts
+        return 0, "managed by root helper"
     payload = base64.b64encode(script.encode()).decode()
     cmd = (f"echo {payload} | base64 -d > /usr/local/sbin/auto-update.sh && "
            "chmod 755 /usr/local/sbin/auto-update.sh && echo installed")
@@ -928,30 +961,36 @@ def do_update(run_id, host, snapshot=True, notify=True):
                 except Exception as e:
                     run["snapshot"] = "failed"
                     log_append(run_id, f"snapshot failed: {e}")
-        env = [f"ALLOW_REBOOT={1 if cfg.get('allow_reboot', True) else 0}"]
+        env_pairs = [("ALLOW_REBOOT", "1" if cfg.get("allow_reboot", True) else "0")]
         if cfg.get("exclude_pkgs"):
-            env.append(f"EXCLUDE_PKGS={cfg['exclude_pkgs']}")
+            env_pairs.append(("EXCLUDE_PKGS", cfg["exclude_pkgs"]))
         if cfg.get("docker_user"):
-            env.append(f"DOCKER_USER={cfg['docker_user']}")
+            env_pairs.append(("DOCKER_USER", cfg["docker_user"]))
         if "recreate" in cfg:
-            env.append(f"RECREATE={cfg['recreate']}")
-        rc, out = install_script(host, env)
+            env_pairs.append(("RECREATE", str(cfg["recreate"])))
+        if is_self(host):
+            args = [f"{k}={v}" for k, v in env_pairs]
+            if cfg.get("apps"):
+                args.append("APPS=" + " ".join(cfg["apps"]))
+        else:
+            env_cmd = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env_pairs)
+        rc, out = install_script(host, None)
         log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
         if rc != 0 and not is_self(host):
             log_append(run_id, "host not reachable yet, waiting for SSH...")
             if not wait_ssh(host, timeout=300):
                 raise RuntimeError("host unreachable, cannot install update script")
             log_append(run_id, "host reachable, retrying script install")
-            rc, out = install_script(host, env)
+            rc, out = install_script(host, None)
             log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
         if rc != 0:
             raise RuntimeError(f"could not install the update script (rc={rc})")
 
         log_append(run_id, "running update script")
         if is_self(host):
-            run_argv = ["sudo", "-n", "bash", SELF_SCRIPT]
+            run_argv = ["sudo", "-n", SELF_HELPER] + args
         else:
-            run_argv = ssh_argv(host) + [" ".join(env) + " /usr/local/sbin/auto-update.sh"]
+            run_argv = ssh_argv(host) + [env_cmd + " /usr/local/sbin/auto-update.sh"]
         proc = subprocess.Popen(run_argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         saw_reboot = False
         got_output = False
@@ -1329,6 +1368,7 @@ FAIL_WINDOW = 300
 FAIL_LIMIT = 10
 MAX_BODY = 1_000_000
 TLS_ON = bool(CONFIG.get("tls_cert") and CONFIG.get("tls_key"))
+COOKIE_SECURE = TLS_ON or bool(CONFIG.get("cookie_secure"))
 
 
 def prune_sessions():
@@ -1396,10 +1436,12 @@ class Handler(BaseHTTPRequestHandler):
     def _authed(self):
         a = CONFIG.get("auth") or {}
         if not a.get("password"):
-            return True
+            return False
         tok = self._cookie(COOKIE)
-        if tok and SESSIONS.get(tok, 0) > time.time():
-            return True
+        if tok:
+            prune_sessions()
+            if SESSIONS.get(tok, 0) > time.time():
+                return True
         hdr = self.headers.get("Authorization", "")
         if hdr.startswith("Basic "):
             ip = self.client_address[0]
@@ -1417,10 +1459,19 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def _origin_ok(self):
+        host = self.headers.get("Host")
         origin = self.headers.get("Origin")
-        if not origin or origin == "null":
-            return True
-        return urllib.parse.urlparse(origin).netloc == self.headers.get("Host")
+        cookie_authed = bool(self._cookie(COOKIE))
+        if origin is None or origin == "null" or origin == "":
+            # Non-browser clients (Basic auth / curl) have no Origin; browsers always send
+            # one for cross-site POSTs, so a cookie session without a real Origin is rejected.
+            if not cookie_authed:
+                return True
+            ref = self.headers.get("Referer")
+            if ref:
+                return urllib.parse.urlparse(ref).netloc == host
+            return False
+        return urllib.parse.urlparse(origin).netloc == host
 
     def _ip_ok(self):
         if ip_allowed(self.client_address[0]):
@@ -1545,9 +1596,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(403, {"error": "cross-origin request rejected"})
             return
         p = urllib.parse.urlparse(self.path)
-        length = int(self.headers.get("Content-Length", 0) or 0)
-        if length > MAX_BODY:
-            self._send(413, {"error": "request too large"})
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            self._send(400, {"error": "bad Content-Length"})
+            return
+        if length < 0 or length > MAX_BODY:
+            self._send(413 if length > MAX_BODY else 400, {"error": "bad Content-Length"})
             return
         try:
             body = json.loads(self.rfile.read(length) or b"{}") if length else {}
@@ -1560,15 +1615,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(429, {"error": "too many attempts, try again later"})
                 return
             a = CONFIG.get("auth") or {}
+            if not a.get("password"):
+                self._send(403, {"error": "dashboard password is not configured (set auth.password in config.json)"})
+                return
             given = str(body.get("password") or "")
-            if not a.get("password") or hmac.compare_digest(given.encode(), a["password"].encode()):
+            if hmac.compare_digest(given.encode(), a["password"].encode()):
                 LOGIN_FAILS.pop(ip, None)
                 prune_sessions()
                 audit("login", ip)
                 tok = secrets.token_urlsafe(24)
                 SESSIONS[tok] = time.time() + SESSION_TTL
                 cookie = (f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
-                          + ("; Secure" if TLS_ON else ""))
+                          + ("; Secure" if COOKIE_SECURE else ""))
                 self._send(200, {"ok": True}, headers={"Set-Cookie": cookie})
             else:
                 login_failed(ip)
@@ -1673,7 +1731,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"batch": bid, "steps": len(wf["steps"])})
             return
         if p.path == "/api/hosts/testssh":
-            self._send(200, test_ssh(str(body.get("ssh") or "").strip()))
+            target = str(body.get("ssh") or "").strip()
+            if not target_allowed(target):
+                self._send(200, {"ok": False, "error": "target must resolve to a private/loopback/link-local address"})
+                return
+            self._send(200, test_ssh(target))
             return
         if p.path == "/api/hosts/save":
             hid = re.sub(r"[^A-Za-z0-9_-]", "", str((body.get("host") or {}).get("id") or "")).strip()
@@ -1779,14 +1841,19 @@ class Handler(BaseHTTPRequestHandler):
             if len(new) < 8:
                 self._send(400, {"error": "new password must be at least 8 characters"})
                 return
-            if a.get("password") and not hmac.compare_digest(cur.encode(), a["password"].encode()):
+            if not hmac.compare_digest(cur.encode(), a["password"].encode()):
                 login_failed(ip)
                 self._send(401, {"error": "current password is wrong"})
                 return
             CONFIG["auth"] = {**a, "password": new}
             save_config()
+            SESSIONS.clear()
+            tok = secrets.token_urlsafe(24)
+            SESSIONS[tok] = time.time() + SESSION_TTL
             audit("password.change", ip)
-            self._send(200, {"ok": True})
+            cookie = (f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}"
+                      + ("; Secure" if COOKIE_SECURE else ""))
+            self._send(200, {"ok": True}, headers={"Set-Cookie": cookie})
             return
         if p.path == "/api/settings/test":
             ok, msg = send_mail("update-center test", "SMTP test from update-center", force=True,
@@ -1887,6 +1954,11 @@ if __name__ == "__main__":
         resolve_nodes()
     except Exception as e:
         print(f"resolve_nodes: {e}", flush=True)
+    _pw = (CONFIG.get("auth") or {}).get("password") or ""
+    if not _pw:
+        print("WARNING: auth.password is empty — logins are refused until it is set in config.json", flush=True)
+    elif _pw == "CHANGE-ME":
+        print("WARNING: dashboard password is still the default CHANGE-ME — change it in Settings", flush=True)
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     if TLS_ON:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

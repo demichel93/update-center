@@ -33,7 +33,7 @@ echo "-> installing packages inside CT"
 pct exec "$CTID" -- bash -c 'apt-get -qq update && apt-get -qq -y install openssh-server python3 sudo >/dev/null'
 pct exec "$CTID" -- bash -c 'mkdir -p /opt/update-center /etc/update-center /var/lib/update-center/logs'
 pct exec "$CTID" -- bash -c 'id -u update-center >/dev/null 2>&1 || useradd -r -d /var/lib/update-center -s /usr/sbin/nologin update-center'
-pct exec "$CTID" -- bash -c 'echo "update-center ALL=(root) NOPASSWD: /usr/bin/bash /var/lib/update-center/self-update.sh" > /etc/sudoers.d/update-center; chmod 440 /etc/sudoers.d/update-center'
+pct exec "$CTID" -- bash -c 'echo "update-center ALL=(root) NOPASSWD: /usr/local/libexec/uc-self-update" > /etc/sudoers.d/update-center; chmod 440 /etc/sudoers.d/update-center'
 
 echo "-> generating ssh key for the service user"
 pct exec "$CTID" -- bash -c '[ -f /etc/update-center/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f /etc/update-center/id_ed25519 >/dev/null'
@@ -45,10 +45,19 @@ pct push "$CTID" "$APP_DIR/index.html"       /opt/update-center/index.html
 pct push "$CTID" "$APP_DIR/config.example.json" /etc/update-center/config.json
 pct push "$CTID" "$APP_DIR/update-center.service" /etc/systemd/system/update-center.service
 
+echo "-> installing root-owned self-update helper"
+pct exec "$CTID" -- mkdir -p /usr/local/libexec
+pct push "$APP_DIR/self-update-helper.sh" /usr/local/libexec/uc-self-update
+pct exec "$CTID" -- bash -c 'chown root:root /usr/local/libexec/uc-self-update; chmod 755 /usr/local/libexec/uc-self-update; rm -f /var/lib/update-center/self-update.sh'
+
+GEN_PW=$(python3 -c 'import secrets;print(secrets.token_urlsafe(12))' 2>/dev/null || openssl rand -base64 16 | tr -d '/+=')
+pct exec "$CTID" -- sed -i "s/CHANGE-ME/${GEN_PW}/" /etc/update-center/config.json
+
 pct exec "$CTID" -- bash -c 'chown -R update-center:update-center /opt/update-center /etc/update-center /var/lib/update-center; chmod 700 /etc/update-center; chmod 600 /etc/update-center/id_ed25519 /etc/update-center/config.json; systemctl daemon-reload && systemctl enable update-center && systemctl restart update-center'
 
 echo
 echo "Dashboard: http://${IP%/*}:8088"
+echo "Generated dashboard password: ${GEN_PW}"
 echo "1. edit /etc/update-center/config.json inside the CT (pve enter $CTID)"
 echo "2. add the CT public key below to /root/.ssh/authorized_keys on every VM:"
 pct exec "$CTID" -- cat /etc/update-center/id_ed25519.pub

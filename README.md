@@ -75,7 +75,7 @@ Notes:
 ./deploy-remote.sh root@192.168.100.190
 ```
 
-Both scripts install the app to `/opt/update-center`, config to `/etc/update-center/config.json`, logs/state to `/var/lib/update-center/logs`, create the `update-center` service user, a sudoers entry for self-updates, generate an SSH key and enable the systemd service (`http://<ct-ip>:8088`).
+Both scripts install the app to `/opt/update-center`, config to `/etc/update-center/config.json`, logs/state to `/var/lib/update-center/logs`, install the root-owned self-update helper (`/usr/local/libexec/uc-self-update`, the only command the service user may run via sudo), generate an SSH key, create a **random dashboard password** (printed when a new `config.json` is created) and enable the systemd service (`http://<ct-ip>:8088`).
 
 First steps after install:
 
@@ -133,6 +133,8 @@ Snapshots are not rolled back automatically — use the snapshot button in the d
 - The default workflow (`_default`) updates every host, in dependency order.
 
 ## Security notes
+
+- Set `"cookie_secure": true` in `config.json` when serving behind an HTTPS reverse proxy (cookies are marked `Secure` automatically when `tls_cert`/`tls_key` are set).
 
 - Everything is served over HTTP unless you set `tls_cert`/`tls_key`; put it behind a reverse proxy if you need TLS.
 - `allow_cidrs` restricts which client networks may open the dashboard; a list that would lock out the saving client is refused.

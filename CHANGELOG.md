@@ -2,6 +2,28 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.24.0] - 2026-12-31
+
+### Security
+- **Auth fails closed**: an empty/missing `auth.password` now refuses logins (`403`) and all `/api/*` return `401` instead of granting access; startup logs a warning when the password is empty or still `CHANGE-ME`.
+- **No default password on deploy**: `deploy.sh` and `deploy-remote.sh` generate a random dashboard password when creating `config.json` and print it.
+- **Password change rotates sessions**: changing the password clears all sessions and issues a fresh cookie to the caller; every other session is logged out.
+- **Self-update helper is root-owned**: the service user can no longer write a script that root executes. New root-owned `/usr/local/libexec/uc-self-update` (installed by both deploy scripts, only sudoers target) validates its `KEY=VALUE` arguments strictly (reboot/recreate flags, package excludes regex, docker username regex, app names from a fixed whitelist) and performs the OS + compose + apps update itself. Old app-writable `self-update.sh` is removed on deploy.
+- **CSRF tightened**: POSTs carrying a session cookie must have a same-origin `Origin` (or `Referer`); missing/`null` origins are accepted only for non-cookie (Basic/script) clients.
+- **Content-Length validated** before reading the body: non-numeric, negative or oversized values are rejected (no uncaught errors, no blocking `read(-1)`).
+- **Config validation**: `ssh` target, `node`, `exclude_pkgs`, `postboot` and `verify_services` are regex-validated on save; remote env prefix is shell-quoted and the self-update arguments are validated again by the root helper.
+- **`/api/hosts/testssh`** only connects to targets resolving exclusively to private/loopback/link-local addresses (no internet probing from the CT).
+- **Optional `cookie_secure: true`** in `config.json` for HTTPS reverse-proxy setups (Secure cookie is also set automatically when TLS is enabled).
+- Session pruning runs on every authenticated request, not only on login.
+
+### Fixed
+- Inline `onclick` handlers carrying escaped values were replaced by `data-*` attributes + event listeners for row Update / ⋯ menu / snapshot rollback buttons (defense against XSS if a server-side validation gap opens).
+- README: fixed the redacted `update...nter` example in the privsep-1 ACL line, documented the generated password, self-update helper and `cookie_secure`.
+
+### Verified
+- Live HTTP tests: unauth `/api/state` 401; login 200; cookie POST without Origin 403, with matching Origin 200, `Origin: null` 403; bad and negative `Content-Length` 400; password change 200 + old cookie 401 + new cookie 200; host save rejects ssh/exclude/postboot/node injection strings (400); testssh rejects `8.8.8.8` and allows `127.0.0.1` path; empty password → login 403, state 401.
+- `bash -n` on `deploy.sh`, `deploy-remote.sh`, `self-update-helper.sh`; helper rejects bad `DOCKER_USER`/`EXCLUDE_PKGS` with exit 2; Python compile, JS syntax, handler/id checks, unslop 0, impeccable detect clean, measure align 0.
+
 ## [v0.23.2] - 2026-12-31
 
 ### Changed

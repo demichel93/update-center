@@ -476,7 +476,7 @@ function render() {
     const upd = !p.reachable ? "–" : (p.pending > 0 ? pill(p.pending + " pending", "warn") : pill("up to date", "ok"));
     const reb = !p.reachable ? "–" : (String(p.reboot) === "1" ? pill("reboot needed", "warn") : pill("no", "dim"));
     const stacks = !p.reachable ? "–" : (p.stacks ?? 0);
-    const snaps = (h.snapshots || []).map(s => `<button onclick="rollback('${esc(h.id)}','${esc(s)}')" title="rollback to ${esc(s)}">${esc(s)}</button>`).join("") || `<span class="dim">–</span>`;
+    const snaps = (h.snapshots || []).map(s => `<button class="snap-rb" data-host="${esc(h.id)}" data-snap="${esc(s)}" title="rollback to ${esc(s)}">${esc(s)}</button>`).join("") || `<span class="dim">–</span>`;
     const deps = (h.depends_on || []).length ? `<div class="dim">after: ${esc(h.depends_on.join(", "))}</div>` : "";
     const apps = (h.apps || []).length ? `<div class="dim">apps: ${esc(h.apps.join(", "))}</div>` : "";
     const steps = (h._steps || []).length ? `<div class="dim">workflow: ${esc(h._steps.join(" → "))}</div>` : "";
@@ -490,11 +490,14 @@ function render() {
       <td>${ago(p.lastrun)}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>
       <td><div class="snaps">${snaps}</div></td>
       <td><div class="actions">
-        <button class="primary" onclick="updateHost('${id}')" ${dis}>Update</button>
-        <button class="more" onclick="openRowMenu(event, '${id}')" title="More actions" aria-label="More actions" aria-haspopup="menu">⋯</button>
+        <button class="primary row-upd" data-host="${id}" ${dis}>Update</button>
+        <button class="more row-more" data-host="${id}" title="More actions" aria-label="More actions" aria-haspopup="menu">⋯</button>
       </div></td>
     </tr>`;
   }).join("") : `<tr><td colspan="10" class="dim" style="padding:28px 14px">No hosts yet. Use Add host to connect the first VM.</td></tr>`;
+  document.querySelectorAll("#rows .row-upd").forEach(b => b.addEventListener("click", () => updateHost(b.dataset.host)));
+  document.querySelectorAll("#rows .row-more").forEach(b => b.addEventListener("click", ev => openRowMenu(ev, b.dataset.host)));
+  document.querySelectorAll("#rows .snap-rb").forEach(b => b.addEventListener("click", () => rollback(b.dataset.host, b.dataset.snap)));
   document.querySelectorAll(".sel").forEach(c => { c.checked = checked.has(c.value) });
   if (running) { currentRun = running; followLog(); }
   else if (currentRun && !running && logStatus !== "done") { followLog(true); }
@@ -1113,7 +1116,8 @@ function openRowMenu(ev, id) {
   const cb = document.querySelector(`.sel[value="${CSS.escape(id)}"]`);
   if (cb && cb.checked) items.push(["deleteHostRow", "Delete host", false, "danger"]);
   m.innerHTML = items.map(([fn, label, canDis, cls]) =>
-    `<button class="${cls || ""}" onclick="rowAction('${fn}','${esc(id)}')" ${canDis ? dis : ""}>${label}</button>`).join("");
+    `<button class="${cls || ""}" data-fn="${fn}" data-host="${esc(id)}" ${canDis ? dis : ""}>${label}</button>`).join("");
+  m.querySelectorAll("button").forEach(b => b.addEventListener("click", () => rowAction(b.dataset.fn, b.dataset.host)));
   m.style.display = "flex";
   const b = ev.currentTarget.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, b.right - m.offsetWidth)) + "px";

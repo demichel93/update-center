@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.21.2] - 2026-12-30
+
+### Fixed
+- Reboot steps (workflow "reboot" and update runs that rebooted) raced past the reboot: the old wait only checked whether SSH answered, which it still did while the host was shutting down. Now the app waits for the host to **go down** first (`wait_reboot`: SSH must fail within 3 min), then for it to come back (up to 15 min). Update runs detect "reboot required, rebooting" in the script output and use the same two-phase wait.
+
+### Verified
+- Mocked `wait_reboot`: never-down → False, down-then-up → True; update-path reboot log lines; Python compile, unslop detector 0.
+
 ## [v0.21.1] - 2026-12-30
 
 ### Verified

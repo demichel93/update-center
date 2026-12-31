@@ -888,6 +888,21 @@ def wait_ssh(host, timeout=900):
     return False
 
 
+def wait_reboot(host, down_timeout=180, up_timeout=900):
+    """Wait for the host to actually go down, then come back over SSH."""
+    end = time.time() + down_timeout
+    went_down = False
+    while time.time() < end:
+        rc, _ = ssh_exec(host, "true", timeout=10)
+        if rc != 0:
+            went_down = True
+            break
+        time.sleep(3)
+    if not went_down:
+        return False
+    return wait_ssh(host, timeout=up_timeout)
+
+
 def do_update(run_id, host, snapshot=True, notify=True):
     cfg = HOSTS[host]
     run = RUNS[run_id]
@@ -922,19 +937,28 @@ def do_update(run_id, host, snapshot=True, notify=True):
         else:
             run_argv = ssh_argv(host) + [" ".join(env) + " /usr/local/sbin/auto-update.sh"]
         proc = subprocess.Popen(run_argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        saw_reboot = False
         for line in proc.stdout:
             log_append(run_id, line.rstrip())
+            if "reboot required, rebooting" in line:
+                saw_reboot = True
         proc.wait()
         log_append(run_id, f"script exited rc={proc.returncode}")
         if is_self(host) and proc.returncode != 0:
             raise RuntimeError(f"update script failed rc={proc.returncode}")
 
-        # reboot drops the ssh connection: wait for the VM to come back
+        # reboot drops the ssh connection: wait for the VM to go down, then to come back
         if not is_self(host):
-            log_append(run_id, "waiting for host to be reachable...")
-            if not wait_ssh(host):
-                raise RuntimeError("host unreachable after update/reboot (15 min)")
-            log_append(run_id, "host reachable")
+            if saw_reboot:
+                log_append(run_id, "waiting for host to go down...")
+                if not wait_reboot(host):
+                    raise RuntimeError("host did not go down / come back after reboot (15 min)")
+                log_append(run_id, "host rebooted and reachable")
+            else:
+                log_append(run_id, "waiting for host to be reachable...")
+                if not wait_ssh(host):
+                    raise RuntimeError("host unreachable after update (15 min)")
+                log_append(run_id, "host reachable")
         for svc in cfg.get("postboot", []):
             rc, out = ssh_exec(host, f"systemctl start {svc}; systemctl is-active {svc}", timeout=120)
             log_append(run_id, f"service {svc}: {out.strip()}")
@@ -1162,12 +1186,12 @@ def run_workflow_batch(batch_id):
                 log_append(rid, "issuing graceful reboot...")
                 rc, out = ssh_exec(h, "sync; systemctl reboot", timeout=60)
                 log_append(rid, f"reboot issued (ssh rc={rc})")
-                log_append(rid, "waiting for host to be reachable...")
-                if wait_ssh(h, timeout=900):
-                    log_append(rid, "host reachable")
+                log_append(rid, "waiting for host to go down...")
+                if wait_reboot(h):
+                    log_append(rid, "host rebooted and reachable")
                     ok = True
                 else:
-                    raise RuntimeError("host unreachable after reboot (15 min)")
+                    raise RuntimeError("host did not go down / come back after reboot (15 min)")
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")
             with RUNS_LOCK:

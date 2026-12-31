@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.21.1] - 2026-12-30
+
+### Verified
+- Python compile, no unused module-level functions, no duplicate ids, all inline handlers defined, every icon-only button has an aria-label, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; workflow step rows (handle + up/down/remove) checked on 390 px phone — no horizontal overflow and readable wrapping; live smoke: workflow step order saved and returned unchanged, `notify_email` defaulting to `true`.
+
 ## [v0.21.0] - 2026-12-30
 
 ### Added

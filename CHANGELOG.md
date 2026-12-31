@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.16.1] - 2026-12-30
+
+### Changed
+- Inlined the single-use `run_snapshot_for` helper into `notify_run`.
+
+### Verified
+- Python compile, no unused module-level functions, no duplicate ids, every inline handler defined, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; log modal checked on desktop and 390 px phone (no horizontal overflow); mail HTML still builds with snapshot row; live smoke login + `/api/hosts/webserver/lastlog`.
+
 ## [v0.16.0] - 2026-12-30
 
 ### Added

@@ -250,14 +250,9 @@ def notify_run(host, status, log_lines):
         f"Host {cfg.get('name', host)} — {time.strftime('%Y-%m-%d %H:%M:%S')}",
         rows=[("Host", f"{cfg.get('name', host)} ({cfg.get('ssh', '')})", None),
               ("Status", status, color),
-              ("Snapshot", str(run_snapshot_for(host) or "–"), None)],
+              ("Snapshot", str(((STATE.get(host) or {}).get("last_run") or {}).get("snapshot") or "–"), None)],
         log_lines=log_lines[-200:])
     send_mail(subject, body, html_body=html_body)
-
-
-def run_snapshot_for(host):
-    lr = (STATE.get(host) or {}).get("last_run") or {}
-    return lr.get("snapshot") or ""
 
 
 def notify_batch(batch):

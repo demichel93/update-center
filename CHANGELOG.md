@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.20.1] - 2026-12-30
+
+### Verified
+- Python compile, no unused module-level functions, no duplicate ids, every inline handler defined, workflow action lists match, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; workflow editor checked on desktop and 390 px phone (notify checkbox visible/default on, no overflow); live smoke: `notify_email=false` persists and `/api/state` reports booleans for all workflows (including the default one).
+
 ## [v0.20.0] - 2026-12-30
 
 ### Added

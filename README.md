@@ -139,6 +139,7 @@ Snapshots are not rolled back automatically — use the snapshot button in the d
 - Everything is served over HTTP unless you set `tls_cert`/`tls_key`; put it behind a reverse proxy if you need TLS.
 - `allow_cidrs` restricts which client networks may open the dashboard; a list that would lock out the saving client is refused.
 - The Proxmox token, SMTP password and SSH key live on the LXC in `/etc/update-center` (mode 0700/0600, owned by the service user).
+- Secrets in `config.json` are not stored in plaintext: the SMTP password and Proxmox API token are encrypted (`smtp.password_enc`, `pve.token_enc`, AES-like HMAC-SHA256 stream + HMAC tag, stdlib only) with a random 32-byte key in `/etc/update-center/secrets.key` (mode 0600). The dashboard password is stored only as a salted PBKDF2-HMAC-SHA256 hash (`auth.password_hash`, 200k iterations). Plaintext values are migrated automatically on first start; keep `secrets.key` with your config backups — if it is lost, re-enter the token/password in Settings.
 - The app never stores VM root passwords (only used for a one-time key install).
 - Logs and audit trail: `/var/lib/update-center/logs/` (`run-*.log`, `audit.jsonl`, `state.json`).
 

@@ -2,6 +2,18 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.25.0] - 2026-12-31
+
+### Security
+- **Secrets no longer stored in plaintext in `config.json`**:
+  - `smtp.password` and `pve.token` are encrypted at rest (`smtp.password_enc`, `pve.token_enc`) with a stdlib-only authenticated cipher (HMAC-SHA256 keystream + HMAC-SHA256 tag, random 16-byte nonce per save, `enc:v1:` prefix). The 32-byte key is generated automatically in `/etc/update-center/secrets.key` (mode 0600, next to `config.json`). Tampering or a wrong key is rejected; the server refuses to start with a clear message instead of silently using blanks.
+  - The dashboard admin password is stored only as a salted **PBKDF2-HMAC-SHA256 hash** (`auth.password_hash`, 200,000 iterations) and never written back in plaintext; login, Basic auth and password change use constant-time verification.
+  - Existing configs are migrated automatically on first start (plaintext fields are encrypted/hashed and removed from the file); every save rotates the encryption nonce.
+  - `secrets.key` must be kept with config backups — if lost, re-enter the Proxmox token / SMTP password in Settings (the dashboard password must then be reset in `config.json`).
+
+### Verified
+- Migration test: plaintext config → disk contains only `password_enc`/`token_enc` and `auth.password_hash`, no plaintext; values round-trip in-process and in a fresh interpreter; two saves produce different ciphertexts decrypting to the same value; tampered ciphertext and wrong key both raise. API login with migrated hash, password change (new hash stored, old sessions 401, new cookie 200), settings save preserving encrypted SMTP password. Python compile, JS syntax, handler/id checks, unslop 0, impeccable align 0, deploy scripts `bash -n`.
+
 ## [v0.24.1] - 2026-12-31
 
 ### Added

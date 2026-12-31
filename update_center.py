@@ -4,6 +4,7 @@
 Stdlib only. Runs in an LXC, ssh's into VMs, snapshots via Proxmox API.
 """
 import base64
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -27,6 +28,122 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "config.json"))
 with open(CONFIG_PATH) as _f:
     CONFIG = json.load(_f)
+
+# ---- secrets at rest (SMTP password, Proxmox API token) -------------------
+# Stdlib-only authenticated encryption: HMAC-SHA256 keystream (counter mode) + HMAC-SHA256 tag.
+# The 32-byte key lives next to config.json in secrets.key (mode 0600), never in config.json.
+SECRETS_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "secrets.key")
+SECRET_PREFIX = "enc:v1:"
+
+
+def _load_or_create_key():
+    try:
+        with open(SECRETS_KEY_FILE) as f:
+            key = bytes.fromhex(f.read().strip())
+        if len(key) != 32:
+            raise ValueError("secrets.key must contain 32 bytes (64 hex chars)")
+        return key
+    except FileNotFoundError:
+        key = os.urandom(32)
+        fd = os.open(SECRETS_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(key.hex() + "\n")
+        return key
+
+
+def _secret_subkeys(key):
+    stream_key = hmac.new(key, b"uc-stream", hashlib.sha256).digest()
+    mac_key = hmac.new(key, b"uc-mac", hashlib.sha256).digest()
+    return stream_key, mac_key
+
+
+def seal_secret(plain, key=None):
+    plain = str(plain)
+    if not plain:
+        return ""
+    if plain.startswith(SECRET_PREFIX):
+        return plain
+    key = key or _load_or_create_key()
+    stream_key, mac_key = _secret_subkeys(key)
+    nonce = os.urandom(16)
+    data = plain.encode()
+    ks = b""
+    ctr = 0
+    while len(ks) < len(data):
+        ks += hmac.new(stream_key, nonce + ctr.to_bytes(8, "big"), hashlib.sha256).digest()
+        ctr += 1
+    ct = bytes(a ^ b for a, b in zip(data, ks))
+    tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+    return SECRET_PREFIX + base64.b64encode(nonce + ct + tag).decode()
+
+
+def open_secret(value, key=None):
+    value = str(value or "")
+    if not value:
+        return ""
+    if not value.startswith(SECRET_PREFIX):
+        return value  # legacy plaintext (migrated on startup)
+    key = key or _load_or_create_key()
+    raw = base64.b64decode(value[len(SECRET_PREFIX):])
+    if len(raw) < 48:
+        raise ValueError("corrupt encrypted secret")
+    nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
+    stream_key, mac_key = _secret_subkeys(key)
+    want = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, want):
+        raise ValueError("cannot decrypt secret: secrets.key does not match config.json")
+    ks = b""
+    ctr = 0
+    while len(ks) < len(ct):
+        ks += hmac.new(stream_key, nonce + ctr.to_bytes(8, "big"), hashlib.sha256).digest()
+        ctr += 1
+    return bytes(a ^ b for a, b in zip(ct, ks)).decode()
+
+
+PBKDF2_ITERS = 200_000
+
+
+def hash_password(pw):
+    salt = os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha256", str(pw).encode(), salt, PBKDF2_ITERS)
+    return f"pbkdf2_sha256${PBKDF2_ITERS}${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
+
+
+def verify_password(pw, stored):
+    """Check a password against a pbkdf2 hash (or legacy plaintext, migrated at startup)."""
+    stored = str(stored or "")
+    if not stored:
+        return False
+    if stored.startswith("pbkdf2_sha256$"):
+        try:
+            _, iters, salt_b64, dk_b64 = stored.split("$")
+            salt = base64.b64decode(salt_b64)
+            want = base64.b64decode(dk_b64)
+            got = hashlib.pbkdf2_hmac("sha256", str(pw).encode(), salt, int(iters))
+            return hmac.compare_digest(got, want)
+        except Exception:
+            return False
+    return hmac.compare_digest(str(pw).encode(), stored.encode())
+
+
+def _config_for_disk(cfg):
+    """Copy of CONFIG with plaintext secrets stripped and replaced by encrypted *_enc fields."""
+    c = json.loads(json.dumps(cfg))
+    s = c.get("smtp")
+    if isinstance(s, dict):
+        pw = s.pop("password", None)
+        s.pop("password_enc", None)
+        if pw:
+            s["password_enc"] = seal_secret(pw)
+    p = c.get("pve")
+    if isinstance(p, dict):
+        tok = p.pop("token", None)
+        p.pop("token_enc", None)
+        if tok:
+            p["token_enc"] = seal_secret(tok)
+    return c
+
+
 LOG_DIR = CONFIG.get("log_dir", "/var/lib/update-center/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
@@ -178,12 +295,49 @@ def read_audit(limit=200):
 def save_config():
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(CONFIG, f, indent=2)
+        json.dump(_config_for_disk(CONFIG), f, indent=2)
     os.replace(tmp, CONFIG_PATH)
     try:
         os.chmod(CONFIG_PATH, 0o600)
     except OSError:
         pass
+
+
+def migrate_plain_secrets():
+    """Move plaintext secrets out of config.json: SMTP password / PVE token are encrypted,
+    the dashboard password is replaced by a PBKDF2 hash."""
+    changed = False
+    auth = CONFIG.get("auth")
+    if isinstance(auth, dict):
+        if auth.get("password"):
+            auth["password_hash"] = hash_password(auth.pop("password"))
+            changed = True
+        elif "password" in auth:
+            auth.pop("password", None)
+            changed = True
+
+    s = CONFIG.get("smtp")
+    if isinstance(s, dict):
+        if s.get("password_enc") and not s.get("password"):
+            s["password"] = open_secret(s.pop("password_enc"))
+            changed = True
+        elif s.get("password") or "password_enc" in s:
+            changed = True
+    p = CONFIG.get("pve")
+    if isinstance(p, dict):
+        if p.get("token_enc") and not p.get("token"):
+            p["token"] = open_secret(p.pop("token_enc"))
+            changed = True
+        elif p.get("token") or "token_enc" in p:
+            changed = True
+    if changed:
+        save_config()
+
+
+try:
+    migrate_plain_secrets()
+except Exception as _e:
+    raise SystemExit(f"secrets error: {_e} — restore {SECRETS_KEY_FILE} or re-enter the Proxmox token / SMTP password in Settings")
 
 
 # ---------------------------------------------------------------- mail
@@ -1435,7 +1589,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authed(self):
         a = CONFIG.get("auth") or {}
-        if not a.get("password"):
+        if not a.get("password_hash"):
             return False
         tok = self._cookie(COOKIE)
         if tok:
@@ -1452,7 +1606,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 login_failed(ip)
                 return False
-            if hmac.compare_digest(p.encode(), a["password"].encode()):
+            if verify_password(p, a["password_hash"]):
                 return True
             login_failed(ip)
             return False
@@ -1615,11 +1769,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(429, {"error": "too many attempts, try again later"})
                 return
             a = CONFIG.get("auth") or {}
-            if not a.get("password"):
+            if not a.get("password_hash"):
                 self._send(403, {"error": "dashboard password is not configured (set auth.password in config.json)"})
                 return
             given = str(body.get("password") or "")
-            if hmac.compare_digest(given.encode(), a["password"].encode()):
+            if verify_password(given, a["password_hash"]):
                 LOGIN_FAILS.pop(ip, None)
                 prune_sessions()
                 audit("login", ip)
@@ -1841,11 +1995,12 @@ class Handler(BaseHTTPRequestHandler):
             if len(new) < 8:
                 self._send(400, {"error": "new password must be at least 8 characters"})
                 return
-            if not hmac.compare_digest(cur.encode(), a["password"].encode()):
+            if not verify_password(cur, a.get("password_hash")):
                 login_failed(ip)
                 self._send(401, {"error": "current password is wrong"})
                 return
-            CONFIG["auth"] = {**a, "password": new}
+            CONFIG["auth"] = {**a, "password_hash": hash_password(new)}
+            CONFIG["auth"].pop("password", None)
             save_config()
             SESSIONS.clear()
             tok = secrets.token_urlsafe(24)
@@ -1954,10 +2109,10 @@ if __name__ == "__main__":
         resolve_nodes()
     except Exception as e:
         print(f"resolve_nodes: {e}", flush=True)
-    _pw = (CONFIG.get("auth") or {}).get("password") or ""
-    if not _pw:
+    _ph = (CONFIG.get("auth") or {}).get("password_hash") or ""
+    if not _ph:
         print("WARNING: auth.password is empty — logins are refused until it is set in config.json", flush=True)
-    elif _pw == "CHANGE-ME":
+    elif verify_password("CHANGE-ME", _ph):
         print("WARNING: dashboard password is still the default CHANGE-ME — change it in Settings", flush=True)
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     if TLS_ON:

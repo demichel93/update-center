@@ -157,4 +157,4 @@ Snapshots are not rolled back automatically — use the snapshot button in the d
 
 ## License
 
-No license file yet — add one before publishing if you want others to reuse it.
+MIT — see [LICENSE](LICENSE).

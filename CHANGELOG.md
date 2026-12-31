@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.24.1] - 2026-12-31
+
+### Added
+- MIT `LICENSE` (Copyright 2026 Michał Demichelski); README links to it. Repository is now public.
+
+### Verified
+- File added, README link updated; no code changed.
+
 ## [v0.24.0] - 2026-12-31
 
 ### Security

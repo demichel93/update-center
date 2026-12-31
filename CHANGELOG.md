@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.18.1] - 2026-12-30
+
+### Verified
+- Python compile, no unused module-level functions, no duplicate ids, every inline handler defined, backend `WORKFLOW_ACTIONS` and frontend `WF_ACTIONS` match exactly, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; workflow editor shows the reboot action in Chromium; live smoke: workflow with `reboot` step saves (200).
+
 ## [v0.18.0] - 2026-12-30
 
 ### Added

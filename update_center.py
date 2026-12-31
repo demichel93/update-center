@@ -114,6 +114,11 @@ def clean_host(data, existing=None):
         h["type"] = "lxc"
     if data.get("exclude_pkgs"):
         h["exclude_pkgs"] = str(data["exclude_pkgs"])[:200]
+    if data.get("docker_user"):
+        du = str(data["docker_user"]).strip()
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", du):
+            raise ValueError("docker user must be a valid unix username")
+        h["docker_user"] = du
     for key in ("postboot", "verify_services", "depends_on"):
         if isinstance(data.get(key), list) and data[key]:
             h[key] = [str(x) for x in data[key]]
@@ -697,7 +702,18 @@ STATE=/var/lib/auto-update; mkdir -p "$STATE"
 ALLOW_REBOOT=${ALLOW_REBOOT:-1}
 RECREATE=${RECREATE:-1}
 EXCLUDE_PKGS=${EXCLUDE_PKGS:-}
+DOCKER_USER=${DOCKER_USER:-}
 log() { echo "[$(date -Is)] $*"; }
+
+run_docker() {
+  if [ -n "$DOCKER_USER" ] && [ "$DOCKER_USER" != "root" ]; then
+    local q; q=$(printf '%q ' docker "$@")
+    su - "$DOCKER_USER" -c "$q"
+  else
+    docker "$@"
+  fi
+}
+run_compose() { run_docker compose "$@"; }
 
 log "OS update starting"
 if command -v apt-get >/dev/null; then
@@ -715,10 +731,19 @@ else
   log "no supported package manager"; REBOOT_NEEDED=0
 fi
 
-if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
+if command -v docker >/dev/null; then
+  if ! run_docker info >/dev/null 2>&1; then
+    log "WARNING: docker not reachable as ${DOCKER_USER:-root} — skipping stacks (is the user in the docker group?)"
+    DOCKER_AVAILABLE=0
+  else
+    log "docker reachable as ${DOCKER_USER:-root}"
+    DOCKER_AVAILABLE=1
+  fi
+fi
+if [ "${DOCKER_AVAILABLE:-0}" = 1 ]; then
   mapfile -t STACKS < <(
-    docker ps -aq --filter label=com.docker.compose.project 2>/dev/null | while read -r c; do
-      docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$c"
+    run_docker ps -aq --filter label=com.docker.compose.project 2>/dev/null | while read -r c; do
+      run_docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$c"
     done | sort -u)
   for row in "${STACKS[@]}"; do
     IFS=$'\t' read -r proj dir files <<< "$row"
@@ -727,10 +752,10 @@ if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
     skip=0; for f in "${farr[@]}"; do grep -qiE 'autoupdate:[[:space:]]*"?false' "$f" && skip=1; done
     [ "$skip" = 1 ] && { log "skip $proj (autoupdate:false)"; continue; }
     opts=(); for f in "${farr[@]}"; do opts+=(-f "$f"); done
-    log "stack $proj: pull"
-    if docker compose -p "$proj" --project-directory "$dir" "${opts[@]}" pull; then
-      if [ "$RECREATE" = 1 ]; then docker compose -p "$proj" --project-directory "$dir" "${opts[@]}" down || true; fi
-      docker compose -p "$proj" --project-directory "$dir" "${opts[@]}" up -d --remove-orphans --wait || log "FAILED stack $proj"
+    log "stack $proj: pull (user ${DOCKER_USER:-root})"
+    if run_compose -p "$proj" --project-directory "$dir" "${opts[@]}" pull; then
+      if [ "$RECREATE" = 1 ]; then run_compose -p "$proj" --project-directory "$dir" "${opts[@]}" down || true; fi
+      run_compose -p "$proj" --project-directory "$dir" "${opts[@]}" up -d --remove-orphans --wait || log "FAILED stack $proj"
     else
       log "FAILED pull $proj"
     fi
@@ -881,6 +906,8 @@ def do_update(run_id, host, snapshot=True):
         env = [f"ALLOW_REBOOT={1 if cfg.get('allow_reboot', True) else 0}"]
         if cfg.get("exclude_pkgs"):
             env.append(f"EXCLUDE_PKGS={cfg['exclude_pkgs']}")
+        if cfg.get("docker_user"):
+            env.append(f"DOCKER_USER={cfg['docker_user']}")
         if "recreate" in cfg:
             env.append(f"RECREATE={cfg['recreate']}")
         rc, out = install_script(host, env)
@@ -1381,6 +1408,7 @@ class Handler(BaseHTTPRequestHandler):
                 "depends_on": h.get("depends_on", []),
                 "apps": h.get("apps", []),
                 "exclude_pkgs": h.get("exclude_pkgs", ""),
+                "docker_user": h.get("docker_user", ""),
                 "postboot": h.get("postboot", []),
                 "verify_services": h.get("verify_services", []),
                 "type": h.get("type", ""),

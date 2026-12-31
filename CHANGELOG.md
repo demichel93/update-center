@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.19.0] - 2026-12-30
+
+### Added
+- Per-host **Docker user** (`docker_user`, optional): when set, every docker command in the update script — stack discovery (`ps`/`inspect`) and `docker compose pull/down/up` — runs as that user via `su - <user> -c …`; empty/root keeps the old behaviour. The script logs which user it uses and warns if the user cannot reach the docker socket. Field is in the Add-host wizard and Edit-host dialog; username validated (`[a-z_][a-z0-9_-]*`).
+
+### Verified
+- Host save accepts `michalm`, rejects invalid usernames; generated script passes `bash -n`; `run_compose` quoting tested with spaces in project/path through a fake `su`/`docker`; Python compile, JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.18.1] - 2026-12-30
 
 ### Verified

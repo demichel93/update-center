@@ -264,6 +264,7 @@
           <label>type<br><select id="wz_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
           <label>OS<div class="dim" style="font-size:12px; padding-top:6px">detected automatically on Check</div></label>
           <label style="grid-column:span 2">SSH host/IP<br><input id="wz_ssh" style="width:100%" placeholder="192.168.100.191"><span id="wz_ip_hint" class="dim" style="font-size:12px"></span></label>
+          <label>Docker user (optional)<br><input id="wz_docker_user" style="width:100%" placeholder="user to run docker compose as"></label>
           <label style="grid-column:span 2"><input type="checkbox" id="wz_self"> this host (the update-center LXC itself)</label>
         </div>
       </div>
@@ -305,6 +306,7 @@
         <label>type<br><select id="hf_type" style="width:100%"><option value="qemu">qemu (VM)</option><option value="lxc">lxc (container)</option></select></label>
         <label>SSH host/IP<br><input id="hf_ssh" style="width:100%" placeholder="192.168.100.191"></label>
         <label>Exclude packages<br><input id="hf_excl" style="width:100%" placeholder="zabbix*"></label>
+        <label>Docker user (optional)<br><input id="hf_docker_user" style="width:100%" placeholder="michalm"></label>
         <label>Depends on (comma)<br><input id="hf_deps" style="width:100%" placeholder="debian1"></label>
         <label>Post-boot services (comma)<br><input id="hf_postboot" style="width:100%" placeholder="mysqld, zabbix-server"></label>
         <label style="grid-column:span 2">Verify services (comma)<br><input id="hf_verify" style="width:100%" placeholder="zabbix-server"></label>
@@ -562,7 +564,7 @@ let hostEditing = null;
 let wizStep = 1, wizVMs = [], wizSavedId = null;
 async function wizOpen() {
   wizStep = 1; wizSavedId = null;
-  ["wz_id", "wz_name", "wz_vmid", "wz_node", "wz_ssh", "wz_pw", "wz_test_msg", "wz_boot_msg", "wz_msg"].forEach(id => $(id).value = "");
+  ["wz_id", "wz_name", "wz_vmid", "wz_node", "wz_ssh", "wz_pw", "wz_docker_user", "wz_test_msg", "wz_boot_msg", "wz_msg"].forEach(id => $(id).value = "");
   $("wz_type").value = "qemu"; $("wz_self").checked = false;
   $("wz_vm").innerHTML = '<option value="">manual entry</option>';
   $("wz_vms_hint").textContent = "loading Proxmox VMs…";
@@ -626,6 +628,7 @@ function wizClose() { $("wizmodal").style.display = "none"; }
 function wizHostObj() {
   return {id: $("wz_id").value.trim(), name: $("wz_name").value.trim(), vmid: $("wz_vmid").value.trim(),
     node: $("wz_node").value.trim(), type: $("wz_type").value, ssh: $("wz_ssh").value.trim(),
+    docker_user: $("wz_docker_user").value.trim(),
     self: $("wz_self").checked, allow_reboot: true};
 }
 function wizValidateStep2() {
@@ -708,6 +711,7 @@ function hostEditor(id) {
   $("hf_id").value = h.id; $("hf_id").disabled = true; $("hf_name").value = h.name || "";
   $("hf_vmid").value = h.vmid ?? ""; $("hf_node").value = h.node || ""; $("hf_type").value = h.type === "lxc" ? "lxc" : "qemu";
   $("hf_ssh").value = h.ssh || ""; $("hf_excl").value = h.exclude_pkgs || "";
+  $("hf_docker_user").value = h.docker_user || "";
   $("hf_deps").value = (h.depends_on || []).join(", ");
   $("hf_postboot").value = (h.postboot || []).join(", ");
   $("hf_verify").value = (h.verify_services || []).join(", ");
@@ -722,7 +726,8 @@ async function saveHost() {
   const host = {
     id: $("hf_id").value.trim(), name: $("hf_name").value.trim(), vmid: $("hf_vmid").value.trim(),
     node: $("hf_node").value.trim(), type: $("hf_type").value, ssh: $("hf_ssh").value.trim(),
-    exclude_pkgs: $("hf_excl").value.trim(), depends_on: csv($("hf_deps").value),
+    exclude_pkgs: $("hf_excl").value.trim(), docker_user: $("hf_docker_user").value.trim(),
+    depends_on: csv($("hf_deps").value),
     postboot: csv($("hf_postboot").value), verify_services: csv($("hf_verify").value),
     self: $("hf_self").checked, allow_reboot: $("hf_reboot").checked
   };

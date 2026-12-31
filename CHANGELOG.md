@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.16.2] - 2026-12-30
+
+### Changed
+- Workflow action label "update (snapshot + reboot)" → "update (snapshot, reboot if needed)" to reflect that a reboot only happens when the OS requires one.
+
+### Verified
+- JS syntax, unslop detector 0; no remaining references to the old label.
+
 ## [v0.16.1] - 2026-12-30
 
 ### Changed

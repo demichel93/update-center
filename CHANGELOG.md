@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.19.1] - 2026-12-30
+
+### Verified
+- Python compile, no unused module-level functions, duplicate ids none, all inline handlers defined, workflow action lists match backend/frontend, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; host editor with Docker user field checked on desktop and 390 px phone (no overflow); live smoke: save with `docker_user=michalm` (200, reflected in `/api/state`), invalid username rejected (400).
+
 ## [v0.19.0] - 2026-12-30
 
 ### Added

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.18.0] - 2026-12-30
+
+### Added
+- New workflow action **reboot (graceful)**: runs `sync; systemctl reboot` over SSH unconditionally, then waits up to 15 min for SSH to come back; fails the step if the host doesn't return. Refuses on the update-center host itself.
+
+### Verified
+- Mocked workflow: ssh reboot + wait_ssh called, step status ok, log lines as expected; Python compile, JS syntax, unslop detector 0.
+
 ## [v0.17.0] - 2026-12-30
 
 ### Fixed

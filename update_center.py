@@ -309,7 +309,7 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
-WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "offline_snapshot", "shutdown", "stop", "start")
+WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "offline_snapshot", "reboot", "shutdown", "stop", "start")
 
 
 def all_snapshots(host):
@@ -1109,6 +1109,34 @@ def run_workflow_batch(batch_id):
                 RUNS[rid]["snapshot"] = name
                 log_append(rid, f"offline snapshot {name} created; leaving the VM powered off")
                 ok = True
+            except Exception as e:
+                log_append(rid, f"ERROR: {e}")
+            with RUNS_LOCK:
+                RUNS[rid]["status"] = "ok" if ok else "failed"
+                RUNS[rid]["finished"] = time.time()
+                RUN_STORE[rid]["status"] = RUNS[rid]["status"]
+                RUN_STORE[rid]["finished"] = RUNS[rid]["finished"]
+            st["status"] = "ok" if ok else "failed"
+        elif act == "reboot":
+            rid = f"{int(time.time() * 1000)}-{h}-reboot"
+            with RUNS_LOCK:
+                RUNS[rid] = {"host": h, "status": "running", "log": [], "started": time.time(),
+                             "finished": None, "snapshot": None}
+                RUN_STORE[rid] = {"id": rid, "host": h, "status": "running", "started": time.time(),
+                                  "finished": None, "snapshot": None}
+            ok = False
+            try:
+                if is_self(h):
+                    raise RuntimeError("cannot reboot the update-center host from a workflow")
+                log_append(rid, "issuing graceful reboot...")
+                rc, out = ssh_exec(h, "sync; systemctl reboot", timeout=60)
+                log_append(rid, f"reboot issued (ssh rc={rc})")
+                log_append(rid, "waiting for host to be reachable...")
+                if wait_ssh(h, timeout=900):
+                    log_append(rid, "host reachable")
+                    ok = True
+                else:
+                    raise RuntimeError("host unreachable after reboot (15 min)")
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")
             with RUNS_LOCK:

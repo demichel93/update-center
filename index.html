@@ -57,6 +57,12 @@
   .modal { position:fixed; inset:0; background:rgba(4,7,10,.65); backdrop-filter:blur(2px); z-index:20; align-items:center; justify-content:center }
   .modal > div { background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:20px 22px; max-height:90vh; overflow:auto; max-width:min(92vw,600px); box-shadow:0 24px 60px rgba(0,0,0,.5) }
   .modal.sm > div { max-width:min(92vw,340px) }
+  .wf_step { display:flex; gap:6px; margin:4px 0; align-items:center; flex-wrap:wrap; border-radius:6px }
+  .wf_step.dragging { opacity:.45 }
+  .wf_step button { padding:4px 8px }
+  .wf_num { color:var(--dim); font-size:11px; width:16px; text-align:right; font-variant-numeric:tabular-nums }
+  .wf_drag { cursor:grab; color:var(--dim); border:none; background:none; font-size:15px; padding:2px 4px; user-select:none; touch-action:none }
+  .wf_drag:active { cursor:grabbing; color:var(--txt) }
   th:last-child, td:last-child { position:sticky; right:0; background:var(--panel); box-shadow:-10px 0 14px -10px #000 }
   th:last-child { background:var(--panel2) }
   tbody tr:hover td:last-child { background:#182028 }
@@ -809,14 +815,44 @@ function wfRenderList() {
     ${w.id === "_default" ? "" : `<button onclick="wfEdit('${esc(w.id)}')">Edit</button><button class="danger" onclick="wfDelete('${esc(w.id)}')">Delete</button>`}
   </div>`).join("");
 }
+let wfDragEl = null;
+function wfRenumber() {
+  [...document.querySelectorAll("#wf_steps .wf_step")].forEach((r, i) => {
+    const n = r.querySelector(".wf_num");
+    if (n) n.textContent = i + 1;
+  });
+}
+function wfMoveStep(el, dir) {
+  const sib = dir < 0 ? el.previousElementSibling : el.nextElementSibling;
+  if (!sib) return;
+  if (dir < 0) $("wf_steps").insertBefore(el, sib);
+  else $("wf_steps").insertBefore(sib, el);
+  wfRenumber();
+}
 function wfStepRow(host, action) {
   const d = document.createElement("div");
-  d.style.cssText = "display:flex; gap:6px; margin:4px 0; align-items:center; flex-wrap:wrap";
-  d.innerHTML = `<select class="wf_host" style="flex:1">${(STATE.hosts || []).map(h =>
+  d.className = "wf_step";
+  d.innerHTML = `<span class="wf_num">1</span>
+    <button type="button" class="wf_drag" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⠿</button>
+    <select class="wf_host" style="flex:1">${(STATE.hosts || []).map(h =>
       `<option value="${esc(h.id)}" ${h.id === host ? "selected" : ""}>${esc(h.name)} (${esc(h.id)})</option>`).join("")}</select>
     <select class="wf_act" style="min-width:0; max-width:100%">${Object.entries(WF_ACTIONS).map(([k, v]) =>
       `<option value="${k}" ${k === action ? "selected" : ""}>${v}</option>`).join("")}</select>
-    <button onclick="this.parentNode.remove()" title="remove step">✕</button>`;
+    <button type="button" class="wf_up" aria-label="Move step up" title="Move up">↑</button>
+    <button type="button" class="wf_down" aria-label="Move step down" title="Move down">↓</button>
+    <button type="button" class="wf_remove" aria-label="Remove step" title="Remove step">✕</button>`;
+  const drag = d.querySelector(".wf_drag");
+  drag.addEventListener("dragstart", e => {
+    wfDragEl = d; d.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", "wf-step") } catch (_) {}
+  });
+  drag.addEventListener("dragend", () => {
+    d.classList.remove("dragging"); wfDragEl = null; wfRenumber();
+  });
+  d.querySelector(".wf_up").addEventListener("click", () => wfMoveStep(d, -1));
+  d.querySelector(".wf_down").addEventListener("click", () => wfMoveStep(d, 1));
+  d.querySelector(".wf_remove").addEventListener("click", () => { d.remove(); wfRenumber(); });
   $("wf_steps").appendChild(d);
 }
 function wfFreqChange() {
@@ -879,6 +915,7 @@ function wfNew() {
   $("wf_steps").innerHTML = "";
   const first = (STATE.hosts || [])[0];
   if (first) wfStepRow(first.id, "update");
+  wfRenumber();
   $("wf_name").focus();
 }
 function wfEdit(id) {
@@ -891,12 +928,14 @@ function wfEdit(id) {
   wfSetSchedule(w.schedule || "", !!w.schedule_enabled);
   $("wf_steps").innerHTML = "";
   w.steps.forEach(s => wfStepRow(s.host, s.action));
+  wfRenumber();
 }
 function wfEditClose() { $("wf_editor").style.display = "none"; wfEditingId = null; }
 function wfAddStep() {
   const first = (STATE.hosts || [])[0];
   if (!first) { $("wf_msg").textContent = "add a host first"; return; }
   wfStepRow(first.id, "update");
+  wfRenumber();
 }
 async function wfSave() {
   const steps = [...document.querySelectorAll("#wf_steps > div")].map(d => ({
@@ -1065,6 +1104,16 @@ function focusFirst(id) {
   const el = $(id).querySelector("input:not([disabled]), select, textarea");
   if (el) setTimeout(() => el.focus(), 30);
 }
+
+$("wf_steps").addEventListener("dragover", e => {
+  if (!wfDragEl) return;
+  e.preventDefault();
+  const rows = [...$("wf_steps").querySelectorAll(".wf_step")].filter(r => r !== wfDragEl);
+  const after = rows.find(r => e.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
+  if (after) $("wf_steps").insertBefore(wfDragEl, after);
+  else $("wf_steps").appendChild(wfDragEl);
+});
+$("wf_steps").addEventListener("drop", e => { if (wfDragEl) e.preventDefault() });
 
 refreshAll();
 setInterval(refreshAll, 8000);

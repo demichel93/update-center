@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.21.0] - 2026-12-30
+
+### Added
+- Workflow steps can be reordered: each step has a numbered drag handle (`⠿`, HTML5 drag & drop) plus ↑ / ↓ buttons for touch/keyboard use; order saves with the workflow. "+ Add step" still appends — add anywhere then drag it into place.
+
+### Verified
+- Chromium: ↑ on step 3 swaps it with step 2 and renumbers; synthetic dragstart/dragover moves the first step to the end, no `dragging` class left behind; JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.20.1] - 2026-12-30
 
 ### Verified

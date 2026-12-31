@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.25.1] - 2026-12-31
+
+### Changed
+- README updated for the secrets-at-rest behaviour: Security feature bullet, deploy-generated random password note, and configuration-file section explaining that plaintext `auth.password` / `smtp.password` / `pve.token` are only an input form replaced on first start by `auth.password_hash` and encrypted `smtp.password_enc` / `pve.token_enc`.
+
+### Verified
+- Docs only; no code changes.
+
 ## [v0.25.0] - 2026-12-31
 
 ### Security

@@ -25,7 +25,7 @@ Stdlib-only Python 3 (no dependencies, no database) plus a single `index.html`. 
   `update` (snapshot + update + reboot if needed) · `update_nosnap` · `delete existing snapshots` · `graceful shutdown + offline snapshot (stays off)` · `reboot (graceful)` · `shutdown` · `power off (PVE stop)` · `power on (PVE start, waits for SSH)`.
 - **Proxmox integration** — snapshots before updates (with blockers detection for PCI passthrough/RDM), snapshot pruning, offline snapshots, start/stop/reboot, VM list and guest-agent IP lookup for the Add-host wizard.
 - **Notifications** — HTML emails (plain-text fallback) for per-host results and workflow summaries, test button, optional per-workflow suppression.
-- **Security** — single password login (changeable in-app), optional CIDR access allow-list, audit log, token/SMTP password kept in `config.json` (0600), host root key auth only (passwords used once for key setup and never stored).
+- **Security** — single password login (changeable in-app), optional CIDR access allow-list, audit log, dashboard password stored only as a PBKDF2 hash, Proxmox token and SMTP password encrypted at rest with a separate `secrets.key` (0600), host root key auth only (passwords used once for key setup and never stored).
 
 ## Requirements
 
@@ -79,7 +79,7 @@ Both scripts install the app to `/opt/update-center`, config to `/etc/update-cen
 
 First steps after install:
 
-1. Open `http://<ct-ip>:8088` and log in with the password from `config.json` (`CHANGE-ME` by default) — change it in **Settings → Change dashboard password**.
+1. Open `http://<ct-ip>:8088` and log in with the password printed by the deploy script (fresh installs get a random password; if you copied `config.json` by hand, the placeholder is `CHANGE-ME`) — change it in **Settings → Change dashboard password**.
 2. **Settings → Proxmox API**: URL (`https://<pve-ip>:8006`), token string, *Test connection* (should report the number of VMs visible), optionally *Keep snapshots*, *Snapshot prefix*, TLS verification.
 3. **Settings → SMTP**: server/port/user/app password/from/to, tick *enabled* and the events you want, *Send test email*.
 4. **Add host**: pick a VM (vmid, node, name, IP from the guest agent are filled automatically), *Test connection* / *Install SSH key* with the root password if the key isn't there yet, optionally set the **Docker user**, tick apps, Finish.
@@ -108,6 +108,8 @@ Later deploys of a newer version: `./deploy-remote.sh root@<ct-ip>` keeps the ex
   "hosts": []
 }
 ```
+
+Plaintext values are only an *input* form: you may write `auth.password`, `smtp.password` and `pve.token` when creating the file by hand, and the app replaces them on first start with `auth.password_hash` (PBKDF2-SHA256) and encrypted `smtp.password_enc` / `pve.token_enc` (key in `/etc/update-center/secrets.key`, 0600). After that, `config.json` never contains the plaintext password, token or SMTP password again.
 
 Per-host fields (managed by the UI): `id`, `name`, `ssh`, `vmid`, `node`, `type` (`qemu`/`lxc`), `self`, `allow_reboot`, `exclude_pkgs`, `docker_user`, `depends_on`, `postboot`, `verify_services`, `apps`.
 

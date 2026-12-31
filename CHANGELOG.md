@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.15.1] - 2026-12-30
+
+### Changed
+- Removed the unused `_mail_style_ok` helper left over from the HTML mail work.
+
+### Verified
+- Python compile, no unused functions, no duplicate ids, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; live smoke: login, `/api/state`, `/api/pve/test` (empty-token message), `/api/settings/test` (smtp message), workflow save validation.
+
 ## [v0.15.0] - 2026-12-30
 
 ### Added

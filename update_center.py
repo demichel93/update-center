@@ -169,10 +169,6 @@ def save_config():
 
 # ---------------------------------------------------------------- mail
 
-def _mail_style_ok():
-    return "#1f8a4c"
-
-
 def _mail_html(title, intro, rows=None, log_lines=None):
     """Small self-contained HTML email body."""
     def esc(t):

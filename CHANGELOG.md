@@ -2,6 +2,15 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.22.0] - 2026-12-30
+
+### Fixed
+- **power on (PVE start)** workflow action now waits for SSH after the VM reports running (up to 10 min), so the following update step no longer starts before the guest is reachable.
+- Update runs: if installing the script fails over SSH (host still booting), the app logs it, waits up to 5 min for SSH, retries the install, and fails the run with a clear error if it still can't connect. A script that exits non-zero without producing any output is now also treated as failure (previously a 255 ssh failure could be ignored).
+
+### Verified
+- Mocked start action: log shows `host is running` → `waiting for host to be reachable...` → `host reachable`, `wait_ssh(h, 600)` called; mocked update with install rc 255 then 0 retries and succeeds; Python compile, unslop detector 0.
+
 ## [v0.21.2] - 2026-12-30
 
 ### Fixed

@@ -930,6 +930,15 @@ def do_update(run_id, host, snapshot=True, notify=True):
             env.append(f"RECREATE={cfg['recreate']}")
         rc, out = install_script(host, env)
         log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
+        if rc != 0 and not is_self(host):
+            log_append(run_id, "host not reachable yet, waiting for SSH...")
+            if not wait_ssh(host, timeout=300):
+                raise RuntimeError("host unreachable, cannot install update script")
+            log_append(run_id, "host reachable, retrying script install")
+            rc, out = install_script(host, env)
+            log_append(run_id, f"script install rc={rc} {out.strip()[:200]}")
+        if rc != 0:
+            raise RuntimeError(f"could not install the update script (rc={rc})")
 
         log_append(run_id, "running update script")
         if is_self(host):
@@ -938,13 +947,15 @@ def do_update(run_id, host, snapshot=True, notify=True):
             run_argv = ssh_argv(host) + [" ".join(env) + " /usr/local/sbin/auto-update.sh"]
         proc = subprocess.Popen(run_argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         saw_reboot = False
+        got_output = False
         for line in proc.stdout:
+            got_output = True
             log_append(run_id, line.rstrip())
             if "reboot required, rebooting" in line:
                 saw_reboot = True
         proc.wait()
         log_append(run_id, f"script exited rc={proc.returncode}")
-        if is_self(host) and proc.returncode != 0:
+        if proc.returncode != 0 and not saw_reboot and (is_self(host) or not got_output):
             raise RuntimeError(f"update script failed rc={proc.returncode}")
 
         # reboot drops the ssh connection: wait for the VM to go down, then to come back
@@ -1212,8 +1223,12 @@ def run_workflow_batch(batch_id):
                 log_append(rid, f"proxmox: {act} {h}")
                 pve_action(h, act)
                 want = "running" if act == "start" else "stopped"
-                ok = pve_wait_status(h, want, timeout=300 if act == "shutdown" else 180)
+                ok = pve_wait_status(h, want, timeout=300 if act in ("shutdown", "start") else 180)
                 log_append(rid, f"host is {want}" if ok else f"timeout waiting for {want}")
+                if ok and act == "start" and not is_self(h):
+                    log_append(rid, "waiting for host to be reachable...")
+                    ok = wait_ssh(h, timeout=600)
+                    log_append(rid, "host reachable" if ok else "host did not become reachable over SSH (10 min)")
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")
             with RUNS_LOCK:

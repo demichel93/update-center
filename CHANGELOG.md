@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.16.0] - 2026-12-30
+
+### Added
+- Row menu item **Last run log**: opens a modal with the most recent run log for that host (log file `run-<id>-<host>.log`, resolved from the recorded `run_id` in `last_run`, falling back to the newest matching log file). New endpoint `GET /api/hosts/<id>/lastlog`. `last_run` now stores `run_id`.
+
+### Verified
+- `host_last_log` unit check (recorded run id, newest-file fallback, unknown host), live endpoint returns 200 with log text, row menu contains the new item, modal opens; JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.15.1] - 2026-12-30
 
 ### Changed

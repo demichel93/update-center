@@ -222,6 +222,17 @@
       <div id="wf_msg" class="dim" style="font-size:12px; margin-top:8px"></div>
     </div>
   </div>
+  <div id="logmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Last run log">
+    <div>
+      <b id="log_title">Last run log</b>
+      <div class="dim" id="log_sub" style="font-size:12px; margin:4px 0 8px"></div>
+      <pre id="lastlog" style="background:#0a0e12; border:1px solid var(--line); border-radius:8px; padding:12px; max-height:60vh; overflow:auto; white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.55; color:#c6d2df; margin:0"></pre>
+      <div style="display:flex; gap:8px; margin-top:12px">
+        <button onclick="loadLastLog()">Refresh</button>
+        <button onclick="closeLastLog()">Close</button>
+      </div>
+    </div>
+  </div>
   <div id="auditmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Audit log">
     <div>
       <b>Audit log</b>
@@ -966,7 +977,8 @@ async function loadAudit() {
 }
 
 const MODALS = {wfmodal: () => wfClose(), wizmodal: () => wizClose(), hostmodal: () => closeHost(),
-                appsmodal: () => closeApps(), bootmodal: () => closeBootstrap(), auditmodal: () => auditClose()};
+                appsmodal: () => closeApps(), bootmodal: () => closeBootstrap(), auditmodal: () => auditClose(),
+                logmodal: () => closeLastLog()};
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   for (const [id, close] of Object.entries(MODALS)) {
@@ -985,8 +997,9 @@ function openRowMenu(ev, id) {
   const dis = running ? "disabled" : "";
   const items = [
     ["probeHost", "Check status", true], ["updateHostNoSnap", "Update without snapshot", true],
-    ["installScript", "Push update script", false], ["appsEditor", "Applications", false],
-    ["hostEditor", "Edit host", false], ["bootstrapHost", "Setup SSH key", false]
+    ["lastLog", "Last run log", false], ["installScript", "Push update script", false],
+    ["appsEditor", "Applications", false], ["hostEditor", "Edit host", false],
+    ["bootstrapHost", "Setup SSH key", false]
   ];
   const cb = document.querySelector(`.sel[value="${CSS.escape(id)}"]`);
   if (cb && cb.checked) items.push(["deleteHostRow", "Delete host", false, "danger"]);
@@ -1000,7 +1013,31 @@ function openRowMenu(ev, id) {
 function rowAction(fn, id) {
   $("rowmenu").style.display = "none";
   if (fn === "deleteHostRow") return deleteHostRow(id);
+  if (fn === "lastLog") return openLastLog(id);
   ({probeHost, updateHostNoSnap, installScript, appsEditor, hostEditor, bootstrapHost})[fn](id);
+}
+let lastLogHost = null;
+function openLastLog(id) {
+  lastLogHost = id;
+  $("log_title").textContent = "Last run log: " + id;
+  $("log_sub").textContent = "";
+  $("lastlog").textContent = "loading…";
+  $("logmodal").style.display = "flex";
+  focusFirst("logmodal");
+  loadLastLog();
+}
+function closeLastLog() { $("logmodal").style.display = "none"; lastLogHost = null; }
+async function loadLastLog() {
+  if (!lastLogHost) return;
+  try {
+    const r = await api(`/api/hosts/${encodeURIComponent(lastLogHost)}/lastlog`);
+    const lr = r.last_run || {};
+    const when = lr.finished ? new Date(lr.finished * 1000).toLocaleString() : "";
+    $("log_sub").textContent = r.run_id
+      ? `run ${r.run_id}${lr.status ? " · " + lr.status : ""}${when ? " · " + when : ""}`
+      : "";
+    $("lastlog").textContent = r.log || "No run logs for this host yet.";
+  } catch (e) { $("lastlog").textContent = "error: " + e.message }
 }
 async function deleteHostRow(id) {
   if (!confirm(`Delete host "${id}" from the list?`)) return;

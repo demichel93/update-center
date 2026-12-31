@@ -932,7 +932,8 @@ def do_update(run_id, host, snapshot=True):
             RUN_STORE[run_id]["status"] = run["status"]
             RUN_STORE[run_id]["finished"] = run["finished"]
         STATE.setdefault(host, {})["last_run"] = {
-            "status": run["status"], "finished": run["finished"], "snapshot": run["snapshot"]}
+            "status": run["status"], "finished": run["finished"], "snapshot": run["snapshot"],
+            "run_id": run_id}
         save_state()
         audit("update." + run["status"], host)
         try:
@@ -1183,6 +1184,31 @@ def start_batch(host_ids, snapshot=True):
     return batch_id
 
 
+def host_last_log(host):
+    """Return (run_id, text) for the most recent run log of a host."""
+    lr = (STATE.get(host) or {}).get("last_run") or {}
+    rid = lr.get("run_id") or ""
+    path = os.path.join(LOG_DIR, f"run-{rid}.log") if rid else ""
+    if not rid or not os.path.exists(path):
+        cands = []
+        try:
+            for fn in os.listdir(LOG_DIR):
+                if fn.startswith("run-") and fn.endswith(f"-{host}.log"):
+                    p = os.path.join(LOG_DIR, fn)
+                    cands.append((os.path.getmtime(p), fn[4:-4], p))
+        except OSError:
+            pass
+        if not cands:
+            return "", ""
+        cands.sort(reverse=True)
+        _, rid, path = cands[0]
+    try:
+        with open(path) as f:
+            return rid, f.read()
+    except OSError:
+        return rid, ""
+
+
 def run_log(run_id, offset=0):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id or ""):
         return "", 0
@@ -1370,6 +1396,14 @@ class Handler(BaseHTTPRequestHandler):
             text, n = run_log(run_id, offset)
             run = RUN_STORE.get(run_id, {})
             self._send(200, {"text": text, "offset": n, "status": run.get("status", "unknown")})
+        elif re.match(r"^/api/hosts/([^/]+)/lastlog$", p.path):
+            hid = urllib.parse.unquote(p.path.split("/")[3])
+            if hid not in HOSTS:
+                self._send(404, {"error": "unknown host"})
+                return
+            rid, text = host_last_log(hid)
+            self._send(200, {"host": hid, "run_id": rid, "log": text,
+                             "last_run": (STATE.get(hid) or {}).get("last_run")})
         elif p.path == "/api/apps":
             self._send(200, {k: v["name"] for k, v in APP_CATALOG.items()})
         elif p.path == "/api/audit":

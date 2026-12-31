@@ -24,6 +24,11 @@
   th { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--dim); background:var(--panel2); font-weight:600 }
   tbody tr:last-child td { border-bottom:none }
   tbody tr:hover td { background:#182028 }
+  tbody tr.row-active td { background:rgba(70,198,141,.10); animation:rowpulse 2s ease-in-out infinite }
+  tbody tr.row-active td:first-child { box-shadow:inset 3px 0 0 var(--ok) }
+  tbody tr.row-active:hover td { background:rgba(70,198,141,.16) }
+  @keyframes rowpulse { 0%,100% { background:rgba(70,198,141,.08) } 50% { background:rgba(70,198,141,.17) } }
+  @media (prefers-reduced-motion: reduce) { tbody tr.row-active td { animation:none } }
   .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:11.5px; font-weight:500; background:var(--panel2); color:var(--dim); white-space:nowrap }
   .ok { color:var(--ok); background:rgba(70,198,141,.12) }
   .warn { color:var(--warn); background:rgba(227,179,65,.12) }
@@ -366,6 +371,9 @@ function render() {
   $("pvepill").className = "pill " + (STATE.pve ? "ok" : "warn");
   $("stamp").textContent = "refreshed " + new Date().toLocaleTimeString();
   const running = STATE.runs.find(r => r.status === "running");
+  const busy = new Set((STATE.runs || []).filter(r => r.status === "running").map(r => r.host));
+  const bRunning = (STATE.batches || []).find(x => x.status === "running");
+  if (bRunning && bRunning.current) busy.add(bRunning.current);
   const checked = new Set([...document.querySelectorAll(".sel:checked")].map(c => c.value));
   const allHosts = STATE.hosts || [];
   const wf = (STATE.workflows || []).find(w => w.id === wsel.value) || null;
@@ -396,10 +404,11 @@ function render() {
     const deps = (h.depends_on || []).length ? `<div class="dim">after: ${esc(h.depends_on.join(", "))}</div>` : "";
     const apps = (h.apps || []).length ? `<div class="dim">apps: ${esc(h.apps.join(", "))}</div>` : "";
     const steps = (h._steps || []).length ? `<div class="dim">workflow: ${esc(h._steps.join(" → "))}</div>` : "";
+    const active = busy.has(h.id);
     const id = esc(h.id);
-    return `<tr>
+    return `<tr class="${active ? "row-active" : ""}">
       <td><input type="checkbox" class="sel" value="${id}" aria-label="Select ${esc(h.name)}"></td>
-      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${deps}${apps}${steps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}${h.os ? " · " + esc(h.os) : ""}</div></td>
+      <td><b>${esc(h.name)}</b>${h.self ? ' <span class="pill">this host</span>' : ""}${active ? ' <span class="pill warn">working…</span>' : ""}${deps}${apps}${steps}<div class="dim mono">${h.self ? "local" : esc(h.ssh)}${h.os ? " · " + esc(h.os) : ""}</div></td>
       <td class="mono">${h.vmid ? "vmid " + h.vmid + " · " + esc(h.node) : "–"}</td>
       <td>${st}</td><td>${upd}</td><td>${reb}</td><td>${stacks}</td>
       <td>${ago(p.lastrun)}${h.last_run ? `<div class="dim">${esc(h.last_run.status)} ${ago(h.last_run.finished)}</div>` : ""}</td>

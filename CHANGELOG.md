@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.15.0] - 2026-12-30
+
+### Added
+- Running host highlight: while a batch/workflow or single update is running, the row of the host being processed gets a pulsing green tint, a left accent bar and a "working…" pill; it moves to the next host as the run progresses and disappears when done.
+
+### Verified
+- Chromium preview: with a running batch exactly one row is `row-active` and carries the pill; JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.14.2] - 2026-12-30
 
 ### Fixed

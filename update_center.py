@@ -241,9 +241,11 @@ def send_mail(subject, body, force=False, html_body=None):
 def notify_run(host, status, log_lines):
     s = CONFIG.get("smtp") or {}
     if not s.get("enabled"):
-        return
+        audit("mail.skip", f"{host} {status}: SMTP disabled")
+        return False, "skipped (SMTP notifications disabled in Settings)"
     if status not in (s.get("notify") or ["ok", "failed"]):
-        return
+        audit("mail.skip", f"{host} {status}: status not selected in Notify on")
+        return False, f"skipped (status '{status}' not ticked in Notify on)"
     cfg = HOSTS[host]
     subject = f"[update-center] {host}: update {status}"
     body = (f"Host: {cfg.get('name', host)} ({cfg.get('ssh', '')})\n"
@@ -257,15 +259,19 @@ def notify_run(host, status, log_lines):
               ("Status", status, color),
               ("Snapshot", str(((STATE.get(host) or {}).get("last_run") or {}).get("snapshot") or "–"), None)],
         log_lines=log_lines[-200:])
-    send_mail(subject, body, html_body=html_body)
+    ok, msg = send_mail(subject, body, html_body=html_body)
+    audit("mail.sent" if ok else "mail.failed", f"{host} {status}: {msg}")
+    return ok, msg
 
 
 def notify_batch(batch):
     s = CONFIG.get("smtp") or {}
     if not s.get("enabled"):
-        return
+        audit("mail.skip", "batch summary: SMTP disabled")
+        return False, "skipped (SMTP notifications disabled in Settings)"
     if "batch" not in (s.get("notify") or []):
-        return
+        audit("mail.skip", "batch summary: 'batch summary' not ticked in Notify on")
+        return False, "skipped ('batch summary' not ticked in Notify on)"
     lines = [f"Batch {batch['id']} finished: {time.strftime('%Y-%m-%d %H:%M:%S')}", ""]
     for h in batch["hosts"]:
         lr = (STATE.get(h) or {}).get("last_run") or {}
@@ -297,7 +303,8 @@ def notify_batch(batch):
         f'<tr>{th}</tr>{"".join(trs)}</table>'
         f'<p style="margin:12px 0 0;font-size:13px;color:{bcolor};font-weight:600">{failed_note}</p>'
         '<p style="margin:14px 0 0;color:#8b98a8;font-size:11px">sent by update-center</p></div>')
-    send_mail(f"[update-center] batch finished ({len(batch['failed'])} failed)", "\n".join(lines), html_body=html_body)
+    ok, msg = send_mail(f"[update-center] batch finished ({len(batch['failed'])} failed)", "\n".join(lines), html_body=html_body)
+    audit("mail.sent" if ok else "mail.failed", f"batch {batch.get('name', batch['id'])}: {msg}")
 
 
 # ---------------------------------------------------------------- ssh
@@ -998,9 +1005,11 @@ def do_update(run_id, host, snapshot=True, notify=True):
         audit("update." + run["status"], host)
         if notify:
             try:
-                notify_run(host, run["status"], run["log"])
+                ok, msg = notify_run(host, run["status"], run["log"])
+                log_append(run_id, f"email notification: {'sent' if ok else msg}")
             except Exception as e:
                 print(f"notify error: {e}", flush=True)
+                log_append(run_id, f"email notification error: {e}")
 
 
 RUN_STORE = {}

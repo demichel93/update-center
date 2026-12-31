@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.22.3] - 2026-12-30
+
+### Changed
+- Email notifications are now traceable: `notify_run` / `notify_batch` return `(ok, msg)` and write `mail.sent`, `mail.failed` or `mail.skip` (with the reason: SMTP disabled, status/batch tick not selected) to the audit log. Update run logs gain a final `email notification: sent|skipped (…)|failed` line, visible in the run log and **Last run log** modal. The workflow editor shows a hint that the checkbox requires SMTP to be enabled in Settings.
+
+### Verified
+- Mocked `notify_run`/`notify_batch`: disabled → `mail.skip` "SMTP disabled", unticked status/batch → skip with reason, enabled → `mail.sent`; Python compile, JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.22.2] - 2026-12-30
 
 ### Added

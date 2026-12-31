@@ -1107,11 +1107,7 @@ def run_workflow_batch(batch_id):
                     raise RuntimeError("timeout waiting for the VM to shut down")
                 name = take_snapshot(h, rid)
                 RUNS[rid]["snapshot"] = name
-                log_append(rid, f"offline snapshot {name} created")
-                log_append(rid, "powering the VM back on...")
-                pve_action(h, "start")
-                if not pve_wait_status(h, "running", timeout=180):
-                    raise RuntimeError("snapshot done, but the VM did not start")
+                log_append(rid, f"offline snapshot {name} created; leaving the VM powered off")
                 ok = True
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")

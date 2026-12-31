@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.17.0] - 2026-12-30
+
+### Fixed
+- "offline snapshot" workflow action no longer powers the VM back on after the snapshot: it now leaves the VM off so a later workflow step (e.g. "power on (PVE start)") controls when it comes back. Label updated to "graceful shutdown + offline snapshot (stays off)".
+
+### Verified
+- Mocked workflow: `offline_snapshot` ends with VM state `stopped` and the log says the VM stays off; Python compile, JS syntax, unslop detector 0.
+
 ## [v0.16.2] - 2026-12-30
 
 ### Changed

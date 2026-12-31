@@ -5,103 +5,148 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>update-center</title>
 <style>
-:root { --bg:#0d1116; --panel:#141a21; --panel2:#1a222c; --line:#232d38; --line2:#2c3947;
-          --txt:#dde5ee; --dim:#8a97a8; --acc:#67d3c0; --ok:#46c68d; --warn:#e3b341; --bad:#f06a6f; }
-  * { box-sizing:border-box }
-  html { color-scheme:dark }
-  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased }
-  ::selection { background:#2b6d64; color:#fff }
-  header { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:12px 22px; border-bottom:1px solid var(--line); background:var(--panel) }
-  header h1 { font-size:15px; margin:0 6px 0 0; font-weight:650; letter-spacing:-.01em; white-space:nowrap }
-  header .sp { flex:1 }
-  header .meta { color:var(--dim); font-size:12px }
-  main { padding:20px 22px 40px; max-width:1500px; margin:0 auto }
-  .summary { display:flex; gap:18px; color:var(--dim); font-size:12.5px; margin-bottom:12px }
-  .summary b { color:var(--txt); font-weight:600; font-variant-numeric:tabular-nums }
-  .wrap { border:1px solid var(--line); border-radius:10px; overflow-x:auto; background:var(--panel) }
-  table { width:100%; border-collapse:separate; border-spacing:0 }
-  th, td { padding:12px 14px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top }
-  th { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:var(--dim); background:var(--panel2); font-weight:600 }
-  tbody tr:last-child td { border-bottom:none }
-  tbody tr:hover td { background:#182028 }
-  tbody tr.row-active td { background:rgba(70,198,141,.10); animation:rowpulse 2s ease-in-out infinite }
-  tbody tr.row-active td:first-child { box-shadow:inset 3px 0 0 var(--ok) }
-  tbody tr.row-active:hover td { background:rgba(70,198,141,.16) }
-  @keyframes rowpulse { 0%,100% { background:rgba(70,198,141,.08) } 50% { background:rgba(70,198,141,.17) } }
-  @media (prefers-reduced-motion: reduce) { tbody tr.row-active td { animation:none } }
-  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:11.5px; font-weight:500; background:var(--panel2); color:var(--dim); white-space:nowrap }
-  .ok { color:var(--ok); background:rgba(70,198,141,.12) }
-  .warn { color:var(--warn); background:rgba(227,179,65,.12) }
-  .bad { color:var(--bad); background:rgba(240,106,111,.12) }
-  .dim { color:var(--dim) }
-  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; font-variant-numeric:tabular-nums }
-  button { background:var(--panel2); color:var(--txt); border:1px solid var(--line2); border-radius:7px; padding:6px 11px; font-size:12.5px; line-height:1.2; cursor:pointer; white-space:nowrap; transition:background .12s, border-color .12s }
-  button:hover { background:#212d39; border-color:#3a4c5f }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--acc); outline-offset:2px }
-  input, select { background:#0b0f14; color:var(--txt); border:1px solid var(--line2); border-radius:7px; padding:6px 9px; font:inherit; font-size:13px }
-  input[type=checkbox] { padding:0; accent-color:var(--acc); width:auto }
-  button.primary { background:#143a37; border-color:#235f59; color:#c9f1ea }
-  button.primary:hover { background:#194843 }
-  button.danger { background:#3a1c20; border-color:#6b2a31; color:#ffc7cb }
-  button:disabled { opacity:.45; cursor:default }
-  .actions { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap }
-  .more { padding:4px 9px; font-size:14px; line-height:1.1 }
-  .menu-pop { background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:5px; display:flex; flex-direction:column; min-width:190px; box-shadow:0 10px 24px rgba(0,0,0,.45); z-index:25 }
-  .menu-pop button { text-align:left; background:none; border:none; padding:6px 8px; font-size:12.5px }
-  .menu-pop button:hover { background:#26333f; border-radius:5px }
-  .logbox { margin-top:20px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 14px }
-  .logbox summary { cursor:pointer; color:var(--dim); font-size:12.5px; font-weight:500 }
-  #log { background:#0a0e12; border:1px solid var(--line); border-radius:8px; padding:12px; height:320px; overflow:auto; white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.55; margin-top:10px; color:#c6d2df }
-  #log:empty { height:auto; min-height:0; padding:26px 12px }
-  #log:empty::before { content:"No runs yet. Pick a workflow to run."; color:var(--dim) }
-  .modal { position:fixed; inset:0; background:rgba(4,7,10,.65); backdrop-filter:blur(2px); z-index:20; align-items:center; justify-content:center }
-  .modal > div { background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:20px 22px; max-height:90vh; overflow:auto; max-width:min(92vw,600px); box-shadow:0 24px 60px rgba(0,0,0,.5) }
-  .modal.sm > div { max-width:min(92vw,340px) }
-  .wf_step { display:flex; gap:6px; margin:4px 0; align-items:center; flex-wrap:wrap; border-radius:6px }
-  .wf_step.dragging { opacity:.45 }
-  .wf_step button { padding:4px 8px }
-  .wf_num { color:var(--dim); font-size:11px; width:16px; text-align:right; font-variant-numeric:tabular-nums }
-  .wf_drag { cursor:grab; color:var(--dim); border:none; background:none; font-size:15px; padding:2px 4px; user-select:none; touch-action:none }
-  .wf_drag:active { cursor:grabbing; color:var(--txt) }
-  th:last-child, td:last-child { position:sticky; right:0; background:var(--panel); box-shadow:-10px 0 14px -10px #000 }
-  th:last-child { background:var(--panel2) }
-  tbody tr:hover td:last-child { background:#182028 }
-  @media (max-width:1100px) { th:last-child, td:last-child { position:static; box-shadow:none } }
-  @media (max-width:720px) {
-    th:nth-child(3), td:nth-child(3), th:nth-child(7), td:nth-child(7), th:nth-child(9), td:nth-child(9) { display:none }
-    th, td { padding:10px 9px }
-    table { min-width:520px }
-    .summary { flex-wrap:wrap; gap:8px 14px }
-  }
-  @media (max-width:560px) {
-    th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6), th:nth-child(8), td:nth-child(8) { display:none }
-    table { min-width:0 }
-  }
-  @media (max-width:640px) { input, select { font-size:16px } header { padding:10px 12px } main { padding:12px } }
-  .snaps { display:flex; flex-direction:column; gap:4px; max-width:190px }
-  .snaps button { max-width:190px; text-align:left; overflow:hidden; text-overflow:ellipsis; padding:4px 8px; font-size:11.5px }
-  td { min-width:0 }
-  .toast { position:fixed; right:18px; bottom:18px; background:var(--panel2); border:1px solid var(--line2); padding:10px 14px; border-radius:8px; display:none; max-width:420px; z-index:30; box-shadow:0 10px 30px rgba(0,0,0,.45) }
+:root { --bg:#0f1720; --panel:#152130; --panel2:#1a2b3c; --line:#22374c; --line2:#2e4a66;
+        --txt:#e6edf5; --dim:#8ea3b8; --acc:#3da9ff; --ok:#5fd08a; --warn:#e8b84b; --bad:#f26d6d;
+        --top:#0b1520; --side:#101b27; }
+* { box-sizing:border-box }
+html { color-scheme:dark }
+body { margin:0; min-height:100vh; display:grid; grid-template-columns:228px minmax(0,1fr); grid-template-rows:52px minmax(0,1fr);
+       background:var(--bg); color:var(--txt); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       -webkit-font-smoothing:antialiased }
+::selection { background:#1d6fb8; color:#fff }
+.topbar { grid-column:1/-1; grid-row:1; display:flex; align-items:center; gap:10px; padding:0 18px; background:var(--top);
+          border-bottom:1px solid #1d3348; position:sticky; top:0; z-index:10 }
+.brand { display:flex; align-items:center; gap:9px; font-weight:650; font-size:15px; letter-spacing:.01em; white-space:nowrap }
+.brand-mark { width:24px; height:24px; border-radius:5px; background:linear-gradient(135deg,#3da9ff,#1a5fa8); display:inline-flex;
+              align-items:center; justify-content:center; font-size:10.5px; font-weight:700; color:#fff; letter-spacing:.02em }
+.topbar .sp { flex:1 }
+.topbar .meta { color:var(--dim); font-size:12px }
+.sidenav { grid-column:1; grid-row:2; background:var(--side); border-right:1px solid var(--line); padding:12px 0;
+           display:flex; flex-direction:column; gap:2px; overflow-y:auto }
+.navsec { font-size:11px; color:#6b8299; padding:12px 18px 4px; font-weight:600 }
+.navitem { display:flex; align-items:center; gap:10px; background:none; border:none; border-left:2px solid transparent; border-radius:0;
+           text-align:left; padding:8px 16px; font-size:13px; color:#c3d3e3; width:100%; justify-content:flex-start }
+.navitem:hover { background:#17283a; border-color:transparent; color:#fff }
+.navitem.active { background:#19304a; border-left-color:var(--acc); color:#fff }
+.navitem .ico { width:16px; text-align:center; color:#7fa3c4; font-size:13px }
+main { grid-column:2; grid-row:2; padding:18px 22px 48px; max-width:1600px; width:100%; min-width:0 }
+.pagehead { display:flex; align-items:baseline; gap:12px; margin-bottom:10px }
+.pagehead h2 { font-size:19px; margin:0; font-weight:600 }
+.pagehead .dim { font-size:12.5px }
+.summary { display:flex; gap:12px; flex-wrap:wrap; color:var(--dim); font-size:12.5px; margin-bottom:14px }
+.summary > span { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 14px; display:inline-flex;
+                  align-items:baseline; gap:6px }
+.summary b { color:var(--txt); font-size:16px; font-weight:650; font-variant-numeric:tabular-nums }
+.actionbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px }
+.wrap { border:1px solid var(--line); border-radius:6px; overflow-x:auto; background:var(--panel) }
+table { width:100%; border-collapse:separate; border-spacing:0 }
+th, td { padding:10px 10px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top }
+th { font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:#8aa2ba; background:var(--panel2); font-weight:600;
+     border-bottom:1px solid #2a4259 }
+tbody tr:last-child td { border-bottom:none }
+tbody tr:hover td { background:#1b2d40 }
+tbody tr.row-active td { background:rgba(61,169,255,.10); animation:rowpulse 2s ease-in-out infinite }
+tbody tr.row-active td:first-child { box-shadow:inset 3px 0 0 var(--acc) }
+tbody tr.row-active:hover td { background:rgba(61,169,255,.17) }
+@keyframes rowpulse { 0%,100% { background:rgba(61,169,255,.07) } 50% { background:rgba(61,169,255,.16) } }
+@media (prefers-reduced-motion: reduce) { tbody tr.row-active td { animation:none } }
+.pill { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; background:#22364b; color:#a9bdd1;
+        white-space:nowrap; letter-spacing:.01em }
+.ok { color:#7fe0a2; background:rgba(95,208,138,.14) }
+.warn { color:#f2c96b; background:rgba(232,184,75,.14) }
+.bad { color:#ff9a9a; background:rgba(242,109,109,.14) }
+.dim { color:var(--dim) }
+.mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; font-variant-numeric:tabular-nums }
+button { background:#1c3046; color:#dbe7f3; border:1px solid var(--line2); border-radius:4px; padding:6px 12px; font-size:12.5px;
+         line-height:1.2; cursor:pointer; white-space:nowrap; transition:background .12s, border-color .12s }
+button:hover { background:#24405c; border-color:#3f6388 }
+button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--acc); outline-offset:1px }
+input, select { background:#0e1926; color:var(--txt); border:1px solid var(--line2); border-radius:4px; padding:6px 9px; font:inherit; font-size:13px }
+input[type=checkbox] { padding:0; accent-color:var(--acc); width:auto }
+button.primary { background:#1a72b8; border-color:#2a8ade; color:#fff }
+button.primary:hover { background:#2085d4 }
+button.danger { background:#3a1c20; border-color:#6b2a31; color:#ffc7cb }
+button:disabled { opacity:.45; cursor:default }
+.actions { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap }
+.more { padding:4px 9px; font-size:14px; line-height:1.1 }
+.menu-pop { background:var(--panel2); border:1px solid var(--line2); border-radius:4px; padding:5px; display:flex; flex-direction:column;
+            min-width:190px; box-shadow:0 10px 24px rgba(0,0,0,.45); z-index:25 }
+.menu-pop button { text-align:left; background:none; border:none; padding:6px 8px; font-size:12.5px }
+.menu-pop button:hover { background:#24405c; border-radius:3px }
+.logbox { margin-top:20px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 14px }
+.logbox summary { cursor:pointer; color:#a9bdd1; font-size:12.5px; font-weight:600 }
+#log { background:#0b141e; border:1px solid var(--line); border-radius:4px; padding:12px; height:320px; overflow:auto; white-space:pre-wrap;
+       font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.55; margin-top:10px; color:#c6d2df }
+#log:empty { height:auto; min-height:0; padding:26px 12px }
+#log:empty::before { content:"No runs yet. Pick a workflow to run."; color:var(--dim) }
+.modal { position:fixed; inset:0; background:rgba(2,6,12,.68); backdrop-filter:blur(2px); z-index:20; align-items:center; justify-content:center }
+.modal > div { background:var(--panel); border:1px solid var(--line2); border-radius:8px; padding:20px 22px; max-height:90vh; overflow:auto;
+               max-width:min(92vw,600px); box-shadow:0 24px 60px rgba(0,0,0,.5) }
+.modal.sm > div { max-width:min(92vw,340px) }
+.wf_step { display:flex; gap:6px; margin:4px 0; align-items:center; flex-wrap:wrap; border-radius:4px }
+.wf_step.dragging { opacity:.45 }
+.wf_step button { padding:4px 8px }
+.wf_num { color:var(--dim); font-size:11px; width:16px; text-align:right; font-variant-numeric:tabular-nums }
+.wf_drag { cursor:grab; color:var(--dim); border:none; background:none; font-size:15px; padding:2px 4px; user-select:none; touch-action:none }
+.wf_drag:active { cursor:grabbing; color:var(--txt) }
+th:nth-child(2), td:nth-child(2) { min-width:150px }
+th:nth-child(3), td:nth-child(3) { white-space:nowrap; min-width:105px }
+th:nth-child(8), td:nth-child(8) { min-width:78px }
+th:last-child, td:last-child { position:sticky; right:0; background:var(--panel); box-shadow:-8px 0 12px -10px #000 }
+th:last-child { background:var(--panel2) }
+tbody tr:hover td:last-child { background:#1b2d40 }
+@media (max-width:1100px) { th:last-child, td:last-child { position:static; box-shadow:none } }
+@media (max-width:900px) {
+  body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) }
+  .topbar { flex-wrap:wrap; padding:8px 12px; row-gap:6px }
+  .topbar .meta { display:none }
+  .sidenav { grid-column:1; grid-row:2; flex-direction:row; overflow-x:auto; padding:0; border-right:none; border-bottom:1px solid var(--line) }
+  .navsec { display:none }
+  .navitem { width:auto; border-left:none; border-bottom:2px solid transparent; padding:9px 12px; white-space:nowrap }
+  .navitem.active { border-left-color:transparent; border-bottom-color:var(--acc) }
+  .navitem .ico { display:none }
+  main { grid-column:1; grid-row:3; padding:14px }
+}
+@media (max-width:720px) {
+  th:nth-child(3), td:nth-child(3), th:nth-child(7), td:nth-child(7), th:nth-child(9), td:nth-child(9) { display:none }
+  th, td { padding:10px 9px }
+  table { min-width:520px }
+  .summary { flex-wrap:wrap; gap:8px }
+}
+@media (max-width:560px) {
+  th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6), th:nth-child(8), td:nth-child(8) { display:none }
+  table { min-width:0 }
+  .summary > span { padding:6px 10px; font-size:12px }
+  .summary b { font-size:14px }
+}
+@media (max-width:640px) { input, select { font-size:16px } main { padding:12px } .topbar { padding:8px 12px } .brand { font-size:14px } }
+.snaps { display:flex; flex-direction:column; gap:4px; max-width:150px }
+.snaps button { max-width:150px; text-align:left; overflow:hidden; text-overflow:ellipsis; padding:4px 8px; font-size:11.5px }
+td { min-width:0 }
+.toast { position:fixed; right:18px; bottom:18px; background:var(--panel2); border:1px solid var(--line2); padding:10px 14px; border-radius:4px;
+         display:none; max-width:420px; z-index:30; box-shadow:0 10px 30px rgba(0,0,0,.45) }
 </style>
 </head>
 <body>
-<header>
-  <h1>update-center</h1>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">UC</span> update-center</div>
   <span class="pill" id="verpill">v–</span>
   <span class="pill" id="pvepill">pve: …</span>
   <span class="pill dim" id="batchpill" style="display:none"></span>
   <div class="sp"></div>
   <span class="meta" id="stamp"></span>
-  <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
-  <select id="wf_select" aria-label="Workflow to run" title="Workflow to run" style="max-width:240px" onchange="render()"></select>
-  <button onclick="runWorkflow()" class="primary" title="Run selected workflow">Run workflow</button>
-  <button onclick="wfOpen()" title="Edit workflows">Workflows</button>
-  <button onclick="wizOpen()">Add host</button>
-  <button onclick="toggleSettings()">Settings</button>
-  <button onclick="auditOpen()">Audit log</button>
-  <button onclick="refreshAll()">Refresh all</button>
+  <button onclick="refreshAll()" title="Reload hosts and status">Refresh all</button>
   <button onclick="logout()" title="Log out">Logout</button>
 </header>
+<nav class="sidenav" aria-label="Main navigation">
+  <div class="navsec">Inventory</div>
+  <button class="navitem active" onclick="window.scrollTo({top:0,behavior:'smooth'})"><span class="ico">&#9636;</span>Hosts</button>
+  <button class="navitem" onclick="wfOpen()"><span class="ico">&#8801;</span>Workflows</button>
+  <button class="navitem" onclick="wizOpen()"><span class="ico">+</span>Add host</button>
+  <div class="navsec">Administration</div>
+  <button class="navitem" onclick="toggleSettings()"><span class="ico">&#9881;</span>Settings</button>
+  <button class="navitem" onclick="auditOpen()"><span class="ico">&#9776;</span>Audit log</button>
+</nav>
 <main>
   <section id="settings" style="display:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px">
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px">
@@ -173,6 +218,13 @@
       <span class="dim" id="sm_msg" style="align-self:center"></span>
     </div>
   </section>
+  <div class="pagehead"><h2>Hosts</h2><span class="dim">Virtual machines and containers managed by update-center</span></div>
+  <div class="actionbar">
+    <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
+    <select id="wf_select" aria-label="Workflow to run" title="Workflow to run" style="max-width:260px" onchange="render()"></select>
+    <button onclick="runWorkflow()" class="primary" title="Run selected workflow">Run workflow</button>
+    <button onclick="wfOpen()" title="Edit workflows">Edit workflows</button>
+  </div>
   <div class="summary" id="summary"></div>
   <div class="wrap"><table>
     <thead><tr>

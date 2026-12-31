@@ -1350,17 +1350,22 @@ def login_failed(ip):
 LOGIN_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>update-center login</title>
 <style>
- body{margin:0;background:#0f1115;color:#d7dde5;font:14px/1.5 ui-sans-serif,system-ui,sans-serif;
-      display:flex;align-items:center;justify-content:center;min-height:100vh}
- form{background:#171b22;border:1px solid #2a323d;border-radius:10px;padding:26px 28px;width:300px}
- h1{font-size:16px;margin:0 0 16px}
- input{width:100%;box-sizing:border-box;background:#0b0d11;color:#d7dde5;border:1px solid #2a323d;
-       border-radius:6px;padding:9px 10px;font:inherit;margin-bottom:10px}
- button{width:100%;background:#1d3a57;border:1px solid #2a5b8a;color:#fff;border-radius:6px;padding:9px;font:inherit;cursor:pointer}
- #err{color:#ef596f;font-size:13px;min-height:18px;margin-bottom:6px}
+html{color-scheme:dark}
+body{margin:0;background:#0f1720;color:#e6edf5;font:14px/1.5 ui-sans-serif,system-ui,sans-serif;
+     display:flex;align-items:center;justify-content:center;min-height:100vh;background:linear-gradient(180deg,#0b1520 0,#0f1720 240px)}
+form{background:#152130;border:1px solid #2e4a66;border-radius:8px;padding:26px 28px;width:300px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;margin:0 0 16px}
+.brand-mark{width:24px;height:24px;border-radius:5px;background:linear-gradient(135deg,#3da9ff,#1a5fa8);display:inline-flex;
+            align-items:center;justify-content:center;font-size:10.5px;font-weight:700;color:#fff}
+input{width:100%;box-sizing:border-box;background:#0e1926;color:#e6edf5;border:1px solid #2e4a66;
+      border-radius:4px;padding:9px 10px;font:inherit;margin-bottom:10px}
+input:focus-visible{outline:2px solid #3da9ff;outline-offset:1px}
+button{width:100%;background:#1a72b8;border:1px solid #2a8ade;color:#fff;border-radius:4px;padding:9px;font:inherit;cursor:pointer}
+button:hover{background:#2085d4}
+#err{color:#ff9a9a;font-size:13px;min-height:18px;margin-bottom:6px}
 </style></head><body>
 <form onsubmit="return login(event)">
- <h1>update-center</h1>
+<h1 class="brand"><span class="brand-mark">UC</span> update-center</h1>
  <div id="err"></div>
  <input id="pw" type="password" aria-label="Password" placeholder="password" autofocus autocomplete="current-password">
  <button type="submit">Log in</button>

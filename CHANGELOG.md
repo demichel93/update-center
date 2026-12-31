@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.23.0] - 2026-12-31
+
+### Changed
+- vCenter-style redesign: dark navy top bar with brand mark and connection pills, left navigation sidebar (Hosts / Workflows / Add host / Settings / Audit log), page heading, toolbar with workflow selector and Run workflow, summary as stat cards, Clarity-like data grid (blue accent `#3da9ff`, squared badges, blue primary buttons, 4 px radii, row hover/active in blue), restyled modals, run log and toasts; login page matches the same theme. Navigation collapses to a scrollable horizontal strip on small screens; table columns keep the mobile hiding rules and no longer force horizontal scrolling at 1280 px.
+
+### Verified
+- Python compile, JS syntax, handler/action/id checks, unslop detector 0, `impeccable measure align` 0 findings over 62 elements; screenshots at 375/768/1280/1920 inspected (phone fits 375 px exactly, no horizontal page scroll); live smoke login page + `/api/state`.
+
 ## [v0.22.3] - 2026-12-30
 
 ### Changed

@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.22.2] - 2026-12-30
+
+### Added
+- `README.md`: overview, architecture, feature list, prerequisites (including the exact Proxmox user/role/token setup and the PVE 9 `VM.GuestAgent.Audit` privilege), installation with both deploy scripts, configuration reference, how an update runs, workflows/schedules, security notes, limitations and development notes.
+
 ## [v0.22.1] - 2026-12-30
 
 ### Verified

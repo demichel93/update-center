@@ -210,6 +210,9 @@
           </div>
           <div id="wf_sched_hint" class="dim" style="font-size:12px; margin-top:6px"></div>
         </div>
+        <div style="margin-top:10px">
+          <label><input type="checkbox" id="wf_notify"> send email notifications for this workflow (per-host and batch summary)</label>
+        </div>
         <div style="display:flex; gap:8px; margin-top:10px">
           <button class="primary" onclick="wfSave()">Save workflow</button>
           <button onclick="wfEditClose()">Cancel</button>
@@ -871,6 +874,7 @@ function wfNew() {
   wfEditingId = null;
   $("wf_editor").style.display = "";
   $("wf_name").value = "";
+  $("wf_notify").checked = true;
   wfSetSchedule("", false);
   $("wf_steps").innerHTML = "";
   const first = (STATE.hosts || [])[0];
@@ -883,6 +887,7 @@ function wfEdit(id) {
   wfEditingId = id;
   $("wf_editor").style.display = "";
   $("wf_name").value = w.name;
+  $("wf_notify").checked = w.notify_email !== false;
   wfSetSchedule(w.schedule || "", !!w.schedule_enabled);
   $("wf_steps").innerHTML = "";
   w.steps.forEach(s => wfStepRow(s.host, s.action));
@@ -897,7 +902,8 @@ async function wfSave() {
   const steps = [...document.querySelectorAll("#wf_steps > div")].map(d => ({
     host: d.querySelector(".wf_host").value, action: d.querySelector(".wf_act").value}));
   const sched = wfBuildSchedule();
-  const wf = {name: $("wf_name").value.trim(), steps, schedule: sched, schedule_enabled: !!sched};
+  const wf = {name: $("wf_name").value.trim(), steps, schedule: sched, schedule_enabled: !!sched,
+    notify_email: $("wf_notify").checked};
   if (wfEditingId) wf.id = wfEditingId;
   try {
     const r = await api("/api/workflows/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({workflow: wf})});

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.20.0] - 2026-12-30
+
+### Added
+- Per-workflow **"send email notifications for this workflow"** checkbox in the workflow editor (`notify_email`, default on). When off, that workflow suppresses both per-host run mails and its batch summary (manual, scheduled and workflow-editor runs all honour it); with it on, the global SMTP enabled + "Notify on" rules still apply.
+
+### Verified
+- Mocked workflow run: `notify=False` → 0 mails, `notify=True` → per-host ok mail + batch summary; workflow save persists `notify_email=false` and `/api/state` returns booleans for all workflows; Python compile, JS syntax, unslop detector 0, impeccable align 0.
+
 ## [v0.19.1] - 2026-12-30
 
 ### Verified

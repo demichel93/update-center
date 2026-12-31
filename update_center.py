@@ -352,8 +352,10 @@ def pve_wait_status(host, want, timeout=180):
 def workflows():
     """Saved workflows plus the implicit default one (update every host)."""
     out = [{"id": "_default", "name": "0 · Default: update all hosts",
-            "steps": [{"host": hid, "action": "update"} for hid in HOSTS]}]
+            "steps": [{"host": hid, "action": "update"} for hid in HOSTS], "notify_email": True}]
     for w in CONFIG.get("workflows") or []:
+        w = dict(w)
+        w.setdefault("notify_email", True)
         out.append(w)
     return out
 
@@ -468,7 +470,8 @@ def scheduler_loop():
                     continue
                 _SCHED_FIRED[w.get("id")] = key
                 try:
-                    start_workflow(w.get("steps") or [], name=w.get("name") or w.get("id"))
+                    start_workflow(w.get("steps") or [], name=w.get("name") or w.get("id"),
+                                   notify=bool(w.get("notify_email", True)))
                     audit("workflow.schedule", f"{w.get('name')} ({w.get('id')}) cron={w['schedule']}")
                 except Exception as e:
                     print(f"schedule run error {w.get('id')}: {e}", flush=True)
@@ -885,7 +888,7 @@ def wait_ssh(host, timeout=900):
     return False
 
 
-def do_update(run_id, host, snapshot=True):
+def do_update(run_id, host, snapshot=True, notify=True):
     cfg = HOSTS[host]
     run = RUNS[run_id]
     audit("update.start", host + (" (with snapshot)" if snapshot else " (no snapshot)"))
@@ -958,10 +961,11 @@ def do_update(run_id, host, snapshot=True):
             "run_id": run_id}
         save_state()
         audit("update." + run["status"], host)
-        try:
-            notify_run(host, run["status"], run["log"])
-        except Exception as e:
-            print(f"notify error: {e}", flush=True)
+        if notify:
+            try:
+                notify_run(host, run["status"], run["log"])
+            except Exception as e:
+                print(f"notify error: {e}", flush=True)
 
 
 RUN_STORE = {}
@@ -989,9 +993,9 @@ def release(host):
         ACTIVE.pop(host, None)
 
 
-def _run_and_release(run_id, host, snapshot):
+def _run_and_release(run_id, host, snapshot, notify=True):
     try:
-        do_update(run_id, host, snapshot)
+        do_update(run_id, host, snapshot, notify=notify)
     finally:
         release(host)
 
@@ -1091,7 +1095,7 @@ def run_workflow_batch(batch_id):
                 st["status"] = "skipped"
                 aborted = True
                 continue
-            _run_and_release(rid, h, act == "update")
+            _run_and_release(rid, h, act == "update", notify=bool(b.get("notify", True)))
             st["status"] = RUNS[rid]["status"]
         elif act == "delsnap":
             rid = f"{int(time.time() * 1000)}-{h}-delsnap"
@@ -1580,7 +1584,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
             wfs = [w for w in (CONFIG.get("workflows") or []) if w.get("id") != wid]
             wfs.append({"id": wid, "name": name, "steps": steps, "schedule": sched,
-                        "schedule_enabled": bool(wf.get("schedule_enabled")) and bool(sched)})
+                        "schedule_enabled": bool(wf.get("schedule_enabled")) and bool(sched),
+                        "notify_email": bool(wf.get("notify_email", True))})
             CONFIG["workflows"] = wfs
             save_config()
             audit("workflow.save", f"{name} ({wid})")
@@ -1604,7 +1609,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "workflow not found or empty"})
                 return
             try:
-                bid = start_workflow(wf["steps"], name=wf["name"], notify=bool(body.get("notify", True)))
+                notify = bool(wf.get("notify_email", True))
+                if "notify" in body:
+                    notify = bool(body.get("notify"))
+                bid = start_workflow(wf["steps"], name=wf["name"], notify=notify)
             except Exception as e:
                 self._send(409, {"error": str(e)})
                 return

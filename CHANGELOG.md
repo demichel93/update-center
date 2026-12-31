@@ -2,6 +2,11 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.22.1] - 2026-12-30
+
+### Verified
+- Python compile, no unused module-level functions, no duplicate ids, all inline handlers defined, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; live smoke: `/api/state` 200 with version/hosts/workflows; earlier mocks for start-wait and install-retry re-checked.
+
 ## [v0.22.0] - 2026-12-30
 
 ### Fixed

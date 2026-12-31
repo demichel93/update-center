@@ -1355,13 +1355,13 @@ body{margin:0;background:#0f1720;color:#e6edf5;font:14px/1.5 ui-sans-serif,syste
      display:flex;align-items:center;justify-content:center;min-height:100vh;background:linear-gradient(180deg,#0b1520 0,#0f1720 240px)}
 form{background:#152130;border:1px solid #2e4a66;border-radius:8px;padding:26px 28px;width:300px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
 .brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;margin:0 0 16px}
-.brand-mark{width:24px;height:24px;border-radius:5px;background:linear-gradient(135deg,#3da9ff,#1a5fa8);display:inline-flex;
-            align-items:center;justify-content:center;font-size:10.5px;font-weight:700;color:#fff}
+.brand-mark{width:24px;height:24px;border-radius:5px;background:linear-gradient(135deg,#1d6fb8,#0f4f8a);display:inline-flex;
+            align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff}
 input{width:100%;box-sizing:border-box;background:#0e1926;color:#e6edf5;border:1px solid #2e4a66;
       border-radius:4px;padding:9px 10px;font:inherit;margin-bottom:10px}
 input:focus-visible{outline:2px solid #3da9ff;outline-offset:1px}
 button{width:100%;background:#1a72b8;border:1px solid #2a8ade;color:#fff;border-radius:4px;padding:9px;font:inherit;cursor:pointer}
-button:hover{background:#2085d4}
+button:hover{background:#145d99}
 #err{color:#ff9a9a;font-size:13px;min-height:18px;margin-bottom:6px}
 </style></head><body>
 <form onsubmit="return login(event)">

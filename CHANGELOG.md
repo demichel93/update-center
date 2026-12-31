@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.23.1] - 2026-12-31
+
+### Fixed
+- Impeccable detector findings from the redesign: table headers raised from 10.5px to 11px, brand mark text 10.5px → 11px, primary button hover darkened (`#145d99`, was 3.9:1 contrast), brand mark gradient darkened for white text, sidebar section label contrast raised (`#7a94ad`), same tweaks applied to the login page. Detector now reports 0 findings and 0 advisories.
+
+### Verified
+- `impeccable detect index.html` clean, `impeccable measure align` 0 findings, unslop detector 0, Python compile, JS syntax.
+
 ## [v0.23.0] - 2026-12-31
 
 ### Changed

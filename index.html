@@ -17,13 +17,13 @@ body { margin:0; min-height:100vh; display:grid; grid-template-columns:228px min
 .topbar { grid-column:1/-1; grid-row:1; display:flex; align-items:center; gap:10px; padding:0 18px; background:var(--top);
           border-bottom:1px solid #1d3348; position:sticky; top:0; z-index:10 }
 .brand { display:flex; align-items:center; gap:9px; font-weight:650; font-size:15px; letter-spacing:.01em; white-space:nowrap }
-.brand-mark { width:24px; height:24px; border-radius:5px; background:linear-gradient(135deg,#3da9ff,#1a5fa8); display:inline-flex;
-              align-items:center; justify-content:center; font-size:10.5px; font-weight:700; color:#fff; letter-spacing:.02em }
+.brand-mark { width:24px; height:24px; border-radius:5px; background:linear-gradient(135deg,#1d6fb8,#0f4f8a); display:inline-flex;
+              align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff; letter-spacing:.02em }
 .topbar .sp { flex:1 }
 .topbar .meta { color:var(--dim); font-size:12px }
 .sidenav { grid-column:1; grid-row:2; background:var(--side); border-right:1px solid var(--line); padding:12px 0;
            display:flex; flex-direction:column; gap:2px; overflow-y:auto }
-.navsec { font-size:11px; color:#6b8299; padding:12px 18px 4px; font-weight:600 }
+.navsec { font-size:11px; color:#7a94ad; padding:12px 18px 4px; font-weight:600 }
 .navitem { display:flex; align-items:center; gap:10px; background:none; border:none; border-left:2px solid transparent; border-radius:0;
            text-align:left; padding:8px 16px; font-size:13px; color:#c3d3e3; width:100%; justify-content:flex-start }
 .navitem:hover { background:#17283a; border-color:transparent; color:#fff }
@@ -41,7 +41,7 @@ main { grid-column:2; grid-row:2; padding:18px 22px 48px; max-width:1600px; widt
 .wrap { border:1px solid var(--line); border-radius:6px; overflow-x:auto; background:var(--panel) }
 table { width:100%; border-collapse:separate; border-spacing:0 }
 th, td { padding:10px 10px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top }
-th { font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:#8aa2ba; background:var(--panel2); font-weight:600;
+th { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#8aa2ba; background:var(--panel2); font-weight:600;
      border-bottom:1px solid #2a4259 }
 tbody tr:last-child td { border-bottom:none }
 tbody tr:hover td { background:#1b2d40 }
@@ -64,7 +64,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:2px so
 input, select { background:#0e1926; color:var(--txt); border:1px solid var(--line2); border-radius:4px; padding:6px 9px; font:inherit; font-size:13px }
 input[type=checkbox] { padding:0; accent-color:var(--acc); width:auto }
 button.primary { background:#1a72b8; border-color:#2a8ade; color:#fff }
-button.primary:hover { background:#2085d4 }
+button.primary:hover { background:#145d99 }
 button.danger { background:#3a1c20; border-color:#6b2a31; color:#ffc7cb }
 button:disabled { opacity:.45; cursor:default }
 .actions { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap }

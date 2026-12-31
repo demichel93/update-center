@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.23.2] - 2026-12-31
+
+### Changed
+- Left-panel navigation behaves consistently: **Settings** now opens as an overlay dialog above the Hosts view (hosts blurred behind, wide modal, Escape/backdrop closes) instead of pushing the page down; Workflows, Add host and Audit log were already overlays over Hosts. The active sidebar item follows what is open (`setNav`) and returns to **Hosts** when the dialog closes.
+
+### Verified
+- Browser: Settings opens as fixed overlay (`display:flex`, `position:fixed`, 733 px card at 780 viewport), Escape closes and nav returns to `nav_hosts`; audit active state checked; 390 px settings overlay has no horizontal overflow (`390/390`); Python compile, JS syntax, handler/id checks, unslop 0, impeccable detect clean, measure align 0.
+
 ## [v0.23.1] - 2026-12-31
 
 ### Fixed

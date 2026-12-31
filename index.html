@@ -83,6 +83,7 @@ button:disabled { opacity:.45; cursor:default }
 .modal > div { background:var(--panel); border:1px solid var(--line2); border-radius:8px; padding:20px 22px; max-height:90vh; overflow:auto;
                max-width:min(92vw,600px); box-shadow:0 24px 60px rgba(0,0,0,.5) }
 .modal.sm > div { max-width:min(92vw,340px) }
+.modal.wide > div { max-width:min(94vw,940px) }
 .wf_step { display:flex; gap:6px; margin:4px 0; align-items:center; flex-wrap:wrap; border-radius:4px }
 .wf_step.dragging { opacity:.45 }
 .wf_step button { padding:4px 8px }
@@ -140,15 +141,15 @@ td { min-width:0 }
 </header>
 <nav class="sidenav" aria-label="Main navigation">
   <div class="navsec">Inventory</div>
-  <button class="navitem active" onclick="window.scrollTo({top:0,behavior:'smooth'})"><span class="ico">&#9636;</span>Hosts</button>
-  <button class="navitem" onclick="wfOpen()"><span class="ico">&#8801;</span>Workflows</button>
-  <button class="navitem" onclick="wizOpen()"><span class="ico">+</span>Add host</button>
+  <button class="navitem active" id="nav_hosts" onclick="setNav('hosts'); window.scrollTo({top:0,behavior:'smooth'})"><span class="ico">&#9636;</span>Hosts</button>
+  <button class="navitem" id="nav_workflows" onclick="wfOpen()"><span class="ico">&#8801;</span>Workflows</button>
+  <button class="navitem" id="nav_addhost" onclick="wizOpen()"><span class="ico">+</span>Add host</button>
   <div class="navsec">Administration</div>
-  <button class="navitem" onclick="toggleSettings()"><span class="ico">&#9881;</span>Settings</button>
-  <button class="navitem" onclick="auditOpen()"><span class="ico">&#9776;</span>Audit log</button>
+  <button class="navitem" id="nav_settings" onclick="toggleSettings()"><span class="ico">&#9881;</span>Settings</button>
+  <button class="navitem" id="nav_audit" onclick="auditOpen()"><span class="ico">&#9776;</span>Audit log</button>
 </nav>
 <main>
-  <section id="settings" style="display:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px">
+  <section id="settings" class="modal wide" style="display:none" role="dialog" aria-modal="true" aria-label="Settings"><div>
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px">
       <b>Email notifications (SMTP)</b>
       <label class="dim"><input type="checkbox" id="sm_enabled"> enabled</label>
@@ -217,7 +218,7 @@ td { min-width:0 }
       <button onclick="toggleSettings()">Close</button>
       <span class="dim" id="sm_msg" style="align-self:center"></span>
     </div>
-  </section>
+  </div></section>
   <div class="pagehead"><h2>Hosts</h2><span class="dim">Virtual machines and containers managed by update-center</span></div>
   <div class="actionbar">
     <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
@@ -519,10 +520,14 @@ async function updateBatch(all, snapshot = true) {
   } catch (e) { toast("batch: " + e.message) }
 }
 
+function setNav(name) {
+  document.querySelectorAll(".navitem").forEach(b => b.classList.toggle("active", b.id === "nav_" + name));
+}
 async function toggleSettings() {
   const el = $("settings");
   if (el.style.display === "none") {
-    el.style.display = "";
+    el.style.display = "flex";
+    setNav("settings");
     try {
       const r = await api("/api/settings");
       const s = r.smtp || {};
@@ -552,7 +557,7 @@ async function toggleSettings() {
       $("pv_verify").checked = !!pv.verify_tls;
       $("pv_msg").textContent = "";
     } catch (e) { toast(e.message) }
-  } else el.style.display = "none";
+  } else { el.style.display = "none"; setNav("hosts"); }
 }
 
 async function savePve() {
@@ -625,6 +630,7 @@ async function changePassword() {
 let hostEditing = null;
 let wizStep = 1, wizVMs = [], wizSavedId = null;
 async function wizOpen() {
+  setNav("addhost");
   wizStep = 1; wizSavedId = null;
   ["wz_id", "wz_name", "wz_vmid", "wz_node", "wz_ssh", "wz_pw", "wz_docker_user", "wz_test_msg", "wz_boot_msg", "wz_msg"].forEach(id => $(id).value = "");
   $("wz_type").value = "qemu"; $("wz_self").checked = false;
@@ -686,7 +692,7 @@ function wizShow() {
   $("wz_msg").textContent = "";
   if (wizStep === 4) wizLoadApps();
 }
-function wizClose() { $("wizmodal").style.display = "none"; }
+function wizClose() { $("wizmodal").style.display = "none"; setNav("hosts"); }
 function wizHostObj() {
   return {id: $("wz_id").value.trim(), name: $("wz_name").value.trim(), vmid: $("wz_vmid").value.trim(),
     node: $("wz_node").value.trim(), type: $("wz_type").value, ssh: $("wz_ssh").value.trim(),
@@ -858,8 +864,8 @@ async function bootstrapSubmit() {
 
 let wfEditingId = null;
 const WF_ACTIONS = {update: "update (snapshot, reboot if needed)", update_nosnap: "update (no snapshot)", delsnap: "delete existing snapshots", offline_snapshot: "graceful shutdown + offline snapshot (stays off)", reboot: "reboot (graceful)", shutdown: "shutdown (graceful)", stop: "power off (PVE stop)", start: "power on (PVE start)"};
-function wfOpen() { $("wfmodal").style.display = "flex"; wfEditClose(); wfRenderList(); $("wf_msg").textContent = ""; focusFirst("wfmodal"); }
-function wfClose() { $("wfmodal").style.display = "none"; }
+function wfOpen() { setNav("workflows"); $("wfmodal").style.display = "flex"; wfEditClose(); wfRenderList(); $("wf_msg").textContent = ""; focusFirst("wfmodal"); }
+function wfClose() { $("wfmodal").style.display = "none"; setNav("hosts"); }
 function wfRenderList() {
   const wfs = STATE.workflows || [];
   $("wf_list").innerHTML = wfs.map(w => `<div style="display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line)">
@@ -1064,8 +1070,8 @@ function followLog(once) {
     });
 }
 
-function auditOpen() { $("auditmodal").style.display = "flex"; loadAudit(); }
-function auditClose() { $("auditmodal").style.display = "none"; }
+function auditOpen() { setNav("audit"); $("auditmodal").style.display = "flex"; loadAudit(); }
+function auditClose() { $("auditmodal").style.display = "none"; setNav("hosts"); }
 async function loadAudit() {
   try {
     const r = await api("/api/audit?limit=200");
@@ -1081,7 +1087,7 @@ async function loadAudit() {
 
 const MODALS = {wfmodal: () => wfClose(), wizmodal: () => wizClose(), hostmodal: () => closeHost(),
                 appsmodal: () => closeApps(), bootmodal: () => closeBootstrap(), auditmodal: () => auditClose(),
-                logmodal: () => closeLastLog()};
+                logmodal: () => closeLastLog(), settings: () => toggleSettings()};
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   for (const [id, close] of Object.entries(MODALS)) {

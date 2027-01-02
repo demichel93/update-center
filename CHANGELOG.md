@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.26.2] - 2026-12-31
+
+### Changed
+- README: added a "Workflow steps in detail" section describing every workflow action (`update`, `update_nosnap`, `delsnap`, `offline_snapshot`, `reboot`, `shutdown`, `stop`, `start`, `apt_cleanup`) — what it does, waits/timeouts, reboot behaviour, Proxmox vs SSH requirements and self-host restrictions — plus a note that failed steps skip the rest of the workflow.
+
+### Verified
+- Docs only; action descriptions checked against `run_workflow_batch` and the update scripts.
+
 ## [v0.26.1] - 2026-12-31
 
 ### Changed

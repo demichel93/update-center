@@ -135,6 +135,36 @@ Snapshots are not rolled back automatically — use the snapshot button in the d
 - Optional schedule with plain choices (daily / weekly / monthly) or a raw 5-field cron (`minute hour day month weekday`, container local time, weekday 0/7 = Sunday). A background thread runs matching workflows once per minute.
 - Each workflow has an email toggle; the global SMTP switch and *Notify on* checkboxes still apply.
 - The default workflow (`_default`) updates every host, in dependency order.
+- Steps run **sequentially**; if a step ends in `failed` the remaining steps of that workflow are marked `skipped` and the workflow stops. Each step produces its own run log (visible via **⋯ → Last run log** / the workflow run output).
+
+### Workflow steps in detail
+
+Editor labels are shown in quotes; the internal action name follows.
+
+- **`update` — "update (snapshot + always reboot)"**
+  1. Takes a Proxmox snapshot of the VM named `<snapshot_prefix>-YYYYMMDD-HHMMSS` (`pre-update` by default) and waits until Proxmox reports the snapshot task finished; old snapshots beyond *keep snapshots* are pruned (newest first). Skipped with a log note when the VM cannot be snapshotted (PCI/RDM passthrough) or no `vmid`/Proxmox is configured.
+  2. Installs `/usr/local/sbin/auto-update.sh` on the host over SSH (the update-center host itself uses the root-owned helper instead) and runs it: distro package upgrade (`apt-get` / `dnf` with `exclude_pkgs` / `zypper`), discover and update all Docker Compose stacks (`pull` → `down` → `up -d --remove-orphans --wait`, as `docker_user` when set, skipping stacks labelled `autoupdate: "false"`), then the host's selected app updates (Pi-hole, Fluxer, Tailscale, Node-RED, Homebridge, OctoPrint).
+  3. **Reboots the host every time** when *allow reboot* is on for that host (even if the OS did not flag a reboot as needed); if *allow reboot* is off it logs a skip. The app then waits for the host to go down and come back over SSH (15 min timeout).
+  4. Starts `postboot` services (e.g. `mysqld` on the Zabbix appliance), checks `verify_services` are `active`, probes OS/updates/stacks state and records the run (email notification if enabled).
+  - The snapshot is **not** rolled back automatically — use the dashboard snapshot button to roll back. The snapshot stays available for the workflow's following steps (e.g. `apt clean + autoremove` runs on the freshly rebooted system).
+- **`update_nosnap` — "update (no snapshot + always reboot)"**
+  - Same as `update` (package upgrade, compose stacks, apps, **always reboot** when *allow reboot* is on, postboot/verify/probe) but **takes no Proxmox snapshot** first. Useful for hosts without snapshot capability or when you manage snapshots yourself.
+- **`delsnap` — "delete existing snapshots"**
+  - Deletes all Proxmox snapshots of that VM (pre-update and offline ones), newest first, waiting for each delete task; logs each deleted snapshot. Succeeds immediately with a log note if the VM has no snapshots. Requires a configured `vmid` and Proxmox API access.
+- **`offline_snapshot` — "graceful shutdown + offline snapshot (stays off)"**
+  - Gracefully shuts the VM down via the Proxmox API (`shutdown`, waits up to 5 min for `stopped`), takes an offline snapshot, and **leaves the VM powered off** for the next steps (e.g. another host that needs this service stopped). Pair it with `start` later in the workflow.
+- **`reboot` — "reboot (graceful)"**
+  - Issues `sync; systemctl reboot` over SSH, waits for the host to go down and answer SSH again (15 min). Does not depend on pending updates. Not allowed on the update-center host itself (a workflow step cannot reboot the app's own LXC; use the in-app self-update helper instead).
+- **`shutdown` — "shutdown (graceful)"**
+  - Graceful ACPI/hypervisor shutdown via Proxmox (`shutdown`), waits up to 5 min for the VM to stop; leaves it powered off. SSH is not used.
+- **`stop` — "power off (PVE stop)"**
+  - Immediate hard power-off via Proxmox (`stop`), waits up to 3 min for `stopped`. Like pulling the plug — use `shutdown` for a clean stop.
+- **`start` — "power on (PVE start)"**
+  - Starts the VM via Proxmox (`start`), waits up to 5 min for `running`, then (for non-self hosts) waits up to 10 min for SSH to become reachable. Fails the step if the VM never becomes reachable.
+- **`apt_cleanup` — "apt clean + autoremove"**
+  - Runs `apt-get clean` and `apt-get -y autoremove` (non-interactive) on the host over SSH and logs the output. Intended to follow a reboot of an update step so the previous kernel is only removed after the new one booted successfully. On hosts without `apt-get` (e.g. AlmaLinux/Zabbix) it logs `apt-get not found — skipping` and succeeds. On the update-center LXC it runs through the root helper (`uc-self-update apt-cleanup`). Any non-zero exit marks the step failed.
+
+**Proxmox API steps** (`delsnap`, `offline_snapshot`, `shutdown`, `stop`, `start`, and the snapshot part of `update`) require a configured Proxmox URL/token and the host to have a `vmid`. **SSH steps** (`update`, `update_nosnap`, `reboot`, `apt_cleanup`, the script part of `update`) require root SSH key access from the app to the host.
 
 ## Security notes
 

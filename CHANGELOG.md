@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.27.2] - 2026-12-31
+
+### Changed
+- README review: updated stale statements after the recent changes — OS updates feature bullet (apt clean/update/upgrade sequence + always reboot), self-host exception in the reboot explanation and in the `update_nosnap` step, `reboot`/`shutdown`/`stop` step notes about the update-center host itself, SSH vs local-helper clarification, Limitations bullet for the self host, and Development layout now lists `self-update-helper.sh` and `LICENSE`.
+
+### Verified
+- Docs only; statements checked against `do_update`/`run_workflow_batch` and the update/helper scripts.
+
 ## [v0.27.1] - 2026-12-31
 
 ### Fixed

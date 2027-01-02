@@ -18,7 +18,7 @@ Stdlib-only Python 3 (no dependencies, no database) plus a single `index.html`. 
 ## Features
 
 - **Dashboard** — hosts, online status, pending updates, reboot flag, stacks count, snapshots, last run; the row of the host currently being processed is highlighted; selecting a workflow filters the table to its hosts.
-- **OS updates** — Debian/Ubuntu (`apt`), Alma/RHEL (`dnf`, optional package excludes), SUSE (`zypper`), with a reboot only when the OS asks for one.
+- **OS updates** — Debian/Ubuntu (`apt-get clean` → `apt-get update` → `apt-get upgrade --with-new-pkgs`), Alma/RHEL (`dnf`, optional package excludes), SUSE (`zypper`); after the upgrade the host is always rebooted when *allow reboot* is on (the update-center host itself is never restarted by a workflow — the app runs inside it).
 - **Docker Compose** — stacks are discovered automatically from Docker labels (`com.docker.compose.project`), then `pull` → `down` → `up -d --remove-orphans --wait`. Optional per-host **Docker user** so compose runs as a non-root user (`su - <user>`); `autoupdate: "false"` label opts a stack out.
 - **Well-known apps** — per-host optional update commands: Pi-hole (`pihole -up`), Tailscale, Node-RED/Homebridge (npm global), OctoPrint (pip), Fluxer (`rexctl upgrade` as the `fluxer` user).
 - **Workflows** — ordered lists of steps per host, reorderable by drag & drop or ↑/↓, with optional schedule (daily/weekly/monthly/advanced cron) and a per-workflow email toggle. Step actions:
@@ -125,7 +125,7 @@ Per-host fields (managed by the UI): `id`, `name`, `ssh`, `vmid`, `node`, `type`
 4. Post-boot services are started (`postboot`, e.g. `mysqld` on a Zabbix appliance), `verify_services` must report `active`.
 5. The host is probed (OS, pending updates, stacks, reboot flag), state is written, notifications are sent, audit log records the run.
 
-`update` steps reboot **every time** after the package upgrade (as long as *allow reboot* is on for the host), regardless of whether the OS flagged a reboot as required — so a following `apt clean + autoremove` step runs on the freshly booted system. The `apt clean + autoremove` action runs `apt-get clean` and `apt-get -y autoremove` on Debian/Ubuntu hosts and logs a skip on hosts without `apt-get`.
+`update` steps reboot **every time** after the package upgrade (as long as *allow reboot* is on for the host), regardless of whether the OS flagged a reboot as required — so a following `apt clean + autoremove` step runs on the freshly booted system. Exception: the **update-center host itself** (`self`) is never rebooted by a workflow (that would kill the running app/process); its packages and stacks still update. The `apt clean + autoremove` action runs `apt-get clean` and `apt-get -y autoremove` on Debian/Ubuntu hosts and logs a skip on hosts without `apt-get`.
 
 Snapshots are not rolled back automatically — use the snapshot button in the dashboard if a host misbehaves; `delete existing snapshots` is available as a workflow step.
 
@@ -148,23 +148,23 @@ Editor labels are shown in quotes; the internal action name follows.
   4. Starts `postboot` services (e.g. `mysqld` on the Zabbix appliance), checks `verify_services` are `active`, probes OS/updates/stacks state and records the run (email notification if enabled).
   - The snapshot is **not** rolled back automatically — use the dashboard snapshot button to roll back. The snapshot stays available for the workflow's following steps (e.g. `apt clean + autoremove` runs on the freshly rebooted system).
 - **`update_nosnap` — "update (no snapshot + always reboot)"**
-  - Same as `update` (package upgrade, compose stacks, apps, **always reboot** when *allow reboot* is on, postboot/verify/probe) but **takes no Proxmox snapshot** first. Useful for hosts without snapshot capability or when you manage snapshots yourself.
+  - Same as `update` (package upgrade, compose stacks, apps, **always reboot** when *allow reboot* is on — except `self`, which is never rebooted, postboot/verify/probe) but **takes no Proxmox snapshot** first. Useful for hosts without snapshot capability or when you manage snapshots yourself.
 - **`delsnap` — "delete existing snapshots"**
   - Deletes all Proxmox snapshots of that VM (pre-update and offline ones), newest first, waiting for each delete task; logs each deleted snapshot. Succeeds immediately with a log note if the VM has no snapshots. Requires a configured `vmid` and Proxmox API access.
 - **`offline_snapshot` — "graceful shutdown + offline snapshot (stays off)"**
   - Gracefully shuts the VM down via the Proxmox API (`shutdown`, waits up to 5 min for `stopped`), takes an offline snapshot, and **leaves the VM powered off** for the next steps (e.g. another host that needs this service stopped). Pair it with `start` later in the workflow.
 - **`reboot` — "reboot (graceful)"**
-  - Issues `sync; systemctl reboot` over SSH, waits for the host to go down and answer SSH again (15 min). Does not depend on pending updates. Not allowed on the update-center host itself (a workflow step cannot reboot the app's own LXC; use the in-app self-update helper instead).
+  - Issues `sync; systemctl reboot` over SSH, waits for the host to go down and answer SSH again (15 min). Does not depend on pending updates. Refused for the update-center host itself (`cannot reboot the update-center host from a workflow`) — it cannot restart its own LXC mid-workflow; restart that container manually from Proxmox if ever needed (self-update never reboots it either).
 - **`shutdown` — "shutdown (graceful)"**
-  - Graceful ACPI/hypervisor shutdown via Proxmox (`shutdown`), waits up to 5 min for the VM to stop; leaves it powered off. SSH is not used.
+  - Graceful ACPI/hypervisor shutdown via Proxmox (`shutdown`), waits up to 5 min for the VM to stop; leaves it powered off. SSH is not used. Avoid on the update-center host itself — stopping the app's LXC kills the dashboard mid-workflow.
 - **`stop` — "power off (PVE stop)"**
-  - Immediate hard power-off via Proxmox (`stop`), waits up to 3 min for `stopped`. Like pulling the plug — use `shutdown` for a clean stop.
+  - Immediate hard power-off via Proxmox (`stop`), waits up to 3 min for `stopped`. Like pulling the plug — use `shutdown` for a clean stop. Same warning: don't target the update-center host itself.
 - **`start` — "power on (PVE start)"**
   - Starts the VM via Proxmox (`start`), waits up to 5 min for `running`, then (for non-self hosts) waits up to 10 min for SSH to become reachable. Fails the step if the VM never becomes reachable.
 - **`apt_cleanup` — "apt clean + autoremove"**
   - Runs `apt-get clean` and `apt-get -y autoremove` (non-interactive) on the host over SSH and logs the output. Intended to follow a reboot of an update step so the previous kernel is only removed after the new one booted successfully. On hosts without `apt-get` (e.g. AlmaLinux/Zabbix) it logs `apt-get not found — skipping` and succeeds. On the update-center LXC it runs through the root helper (`uc-self-update apt-cleanup`). Any non-zero exit marks the step failed.
 
-**Proxmox API steps** (`delsnap`, `offline_snapshot`, `shutdown`, `stop`, `start`, and the snapshot part of `update`) require a configured Proxmox URL/token and the host to have a `vmid`. **SSH steps** (`update`, `update_nosnap`, `reboot`, `apt_cleanup`, the script part of `update`) require root SSH key access from the app to the host.
+**Proxmox API steps** (`delsnap`, `offline_snapshot`, `shutdown`, `stop`, `start`, and the snapshot part of `update`) require a configured Proxmox URL/token and the host to have a `vmid`. **SSH steps** (`update`, `update_nosnap`, `reboot`, `apt_cleanup`, the script part of `update`) require root SSH key access from the app to the host; the update-center host itself (`self`) runs the update and apt-cleanup commands locally through the root-owned helper instead of SSH.
 
 ## Security notes
 
@@ -183,10 +183,11 @@ Editor labels are shown in quotes; the internal action name follows.
 - Docker Compose operations require Docker + Compose v2 on the target host.
 - No automatic rollback on failed update (snapshot is kept for manual rollback).
 - Single Proxmox node/cluster endpoint; no multi-cluster support.
+- The update-center host itself (`self`) is never rebooted or stopped by workflows — the app runs inside that container; restart it manually from Proxmox if needed.
 
 ## Development
 
-- Layout: `update_center.py` (HTTP server, scheduler, Proxmox/SSH/mail logic, embedded host script), `index.html` (dashboard, no build step), `deploy.sh` / `deploy-remote.sh`, `update-center.service`, `config.example.json`, `CHANGELOG.md`, `VERSION`.
+- Layout: `update_center.py` (HTTP server, scheduler, Proxmox/SSH/mail logic, embedded host script), `index.html` (dashboard, no build step), `self-update-helper.sh` (root-owned helper installed as `/usr/local/libexec/uc-self-update`), `deploy.sh` / `deploy-remote.sh`, `update-center.service`, `config.example.json`, `CHANGELOG.md`, `VERSION`, `LICENSE`.
 - Run locally: `UC_CONFIG=/path/to/config.json UC_PORT=18088 python3 update_center.py` and open `http://127.0.0.1:18088`.
 - Everything changed is versioned: bump `VERSION`, add a `CHANGELOG.md` entry, commit, tag `vX.Y.Z`.
 

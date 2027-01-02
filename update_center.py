@@ -925,8 +925,9 @@ run_compose() { run_docker compose "$@"; }
 
 log "OS update starting"
 if command -v apt-get >/dev/null; then
+  DEBIAN_FRONTEND=noninteractive apt-get -q clean
   DEBIAN_FRONTEND=noninteractive apt-get -q update
-  DEBIAN_FRONTEND=noninteractive apt-get -qy -o Dpkg::Options::=--force-confold upgrade
+  DEBIAN_FRONTEND=noninteractive apt-get -qy --with-new-pkgs -o Dpkg::Options::=--force-confold upgrade
   [ -e /var/run/reboot-required ] && REBOOT_NEEDED=1 || REBOOT_NEEDED=0
 elif command -v dnf >/dev/null; then
   if [ -n "$EXCLUDE_PKGS" ]; then dnf -qy upgrade --exclude="$EXCLUDE_PKGS"; else dnf -qy upgrade; fi

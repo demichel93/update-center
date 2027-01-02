@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.27.0] - 2026-12-31
+
+### Changed
+- Debian/Ubuntu update sequence in `AUTO_UPDATE_SH` and `self-update-helper.sh` now follows the user's routine: `apt-get clean` → `apt-get update` → `apt-get upgrade --with-new-pkgs` (non-interactive, `--force-confold` kept). `--with-new-pkgs` matches `apt upgrade` semantics: new dependency packages (new kernel image/headers for `linux-image-amd64` metas) are installed, so kernel security updates are no longer left "kept back" — without permitting package removals like `full-upgrade`. README updated for the new apt sequence.
+
+### Verified
+- Python compile, `bash -n self-update-helper.sh`, both scripts show the clean/update/upgrade lines; on nas-linux, `apt-get -s full-upgrade` earlier confirmed the previously held-back kernel metas require the new 6.1.0-61 image/headers, which `--with-new-pkgs upgrade` allows.
+
 ## [v0.26.3] - 2026-12-31
 
 ### Fixed

@@ -117,7 +117,7 @@ Per-host fields (managed by the UI): `id`, `name`, `ssh`, `vmid`, `node`, `type`
 
 1. Optional Proxmox snapshot (`<prefix>-YYYYMMDD-HHMMSS`, old ones pruned beyond *keep snapshots*; skipped when PCI/RDM passthrough blocks it).
 2. The script `/usr/local/sbin/auto-update.sh` is pushed to the host and executed over SSH as root:
-   - package upgrade with the distro's package manager (excludes honoured for `dnf`),
+   - package upgrade with the distro's package manager: Debian/Ubuntu run `apt-get clean`, `apt-get update`, `apt-get upgrade --with-new-pkgs` (installs new dependency packages such as kernel images/headers, no removals); `dnf upgrade` with `exclude_pkgs`; `zypper update`,
    - compose stacks discovered via Docker labels → `pull` → `down` → `up -d --remove-orphans --wait` (as `docker_user` when configured, otherwise root),
    - selected app update commands,
    - reboot when *allow reboot* is on (always, not only when the OS asks for it).
@@ -143,7 +143,7 @@ Editor labels are shown in quotes; the internal action name follows.
 
 - **`update` — "update (snapshot + always reboot)"**
   1. Takes a Proxmox snapshot of the VM named `<snapshot_prefix>-YYYYMMDD-HHMMSS` (`pre-update` by default) and waits until Proxmox reports the snapshot task finished; old snapshots beyond *keep snapshots* are pruned (newest first). Skipped with a log note when the VM cannot be snapshotted (PCI/RDM passthrough) or no `vmid`/Proxmox is configured.
-  2. Installs `/usr/local/sbin/auto-update.sh` on the host over SSH (the update-center host itself uses the root-owned helper instead) and runs it: distro package upgrade (`apt-get` / `dnf` with `exclude_pkgs` / `zypper`), discover and update all Docker Compose stacks (`pull` → `down` → `up -d --remove-orphans --wait`, as `docker_user` when set, skipping stacks labelled `autoupdate: "false"`), then the host's selected app updates (Pi-hole, Fluxer, Tailscale, Node-RED, Homebridge, OctoPrint).
+  2. Installs `/usr/local/sbin/auto-update.sh` on the host over SSH (the update-center host itself uses the root-owned helper instead) and runs it: distro package upgrade (`apt-get clean` → `apt-get update` → `apt-get upgrade --with-new-pkgs` on Debian/Ubuntu, `dnf` with `exclude_pkgs`, `zypper`), discover and update all Docker Compose stacks (`pull` → `down` → `up -d --remove-orphans --wait`, as `docker_user` when set, skipping stacks labelled `autoupdate: "false"`), then the host's selected app updates (Pi-hole, Fluxer, Tailscale, Node-RED, Homebridge, OctoPrint).
   3. **Reboots the host every time** when *allow reboot* is on for that host (even if the OS did not flag a reboot as needed); if *allow reboot* is off it logs a skip. The app then waits for the host to go down and come back over SSH (15 min timeout).
   4. Starts `postboot` services (e.g. `mysqld` on the Zabbix appliance), checks `verify_services` are `active`, probes OS/updates/stacks state and records the run (email notification if enabled).
   - The snapshot is **not** rolled back automatically — use the dashboard snapshot button to roll back. The snapshot stays available for the workflow's following steps (e.g. `apt clean + autoremove` runs on the freshly rebooted system).

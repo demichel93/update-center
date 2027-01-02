@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.26.1] - 2026-12-31
+
+### Changed
+- Workflow editor label for `update_nosnap` now reads **"update (no snapshot + always reboot)"** (behaviour was already always-reboot; README clarified for both update actions).
+
+### Verified
+- JS syntax check clean, label checked in WF_ACTIONS; no backend logic changed.
+
 ## [v0.26.0] - 2026-12-31
 
 ### Added

@@ -1124,7 +1124,11 @@ def do_update(run_id, host, snapshot=True, notify=True):
                 except Exception as e:
                     run["snapshot"] = "failed"
                     log_append(run_id, f"snapshot failed: {e}")
-        env_pairs = [("ALLOW_REBOOT", "1" if cfg.get("allow_reboot", True) else "0")]
+        if is_self(host):
+            # the app runs inside this container: rebooting it would kill the running workflow/process
+            env_pairs = [("ALLOW_REBOOT", "0")]
+        else:
+            env_pairs = [("ALLOW_REBOOT", "1" if cfg.get("allow_reboot", True) else "0")]
         if cfg.get("exclude_pkgs"):
             env_pairs.append(("EXCLUDE_PKGS", cfg["exclude_pkgs"]))
         if cfg.get("docker_user"):
@@ -1151,6 +1155,7 @@ def do_update(run_id, host, snapshot=True, notify=True):
 
         log_append(run_id, "running update script")
         if is_self(host):
+            log_append(run_id, "self-update: container reboot disabled (update-center runs inside this host)")
             run_argv = ["sudo", "-n", SELF_HELPER] + args
         else:
             run_argv = ssh_argv(host) + [env_cmd + " /usr/local/sbin/auto-update.sh"]

@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.27.1] - 2026-12-31
+
+### Fixed
+- **Self-update killed the app/workflow**: updating the update-center host itself (`self`) after the always-reboot change passed `ALLOW_REBOOT=1` to the helper, which restarted the container mid-run — the update-center process died, the run was left `running` and marked `interrupted` after boot (workflow aborted). For `self`, `do_update()` now always passes `ALLOW_REBOOT=0` and logs `self-update: container reboot disabled (update-center runs inside this host)`; packages/compose stacks still update, no restart. README notes this for the `update` step.
+
+### Verified
+- Mocked `do_update` on a `self` host: Popen argv `['sudo','-n','/usr/local/libexec/uc-self-update','ALLOW_REBOOT=0']`, log line present, status `ok`; Python compile.
+
 ## [v0.27.0] - 2026-12-31
 
 ### Changed

@@ -22,7 +22,7 @@ Stdlib-only Python 3 (no dependencies, no database) plus a single `index.html`. 
 - **Docker Compose** — stacks are discovered automatically from Docker labels (`com.docker.compose.project`), then `pull` → `down` → `up -d --remove-orphans --wait`. Optional per-host **Docker user** so compose runs as a non-root user (`su - <user>`); `autoupdate: "false"` label opts a stack out.
 - **Well-known apps** — per-host optional update commands: Pi-hole (`pihole -up`), Tailscale, Node-RED/Homebridge (npm global), OctoPrint (pip), Fluxer (`rexctl upgrade` as the `fluxer` user).
 - **Workflows** — ordered lists of steps per host, reorderable by drag & drop or ↑/↓, with optional schedule (daily/weekly/monthly/advanced cron) and a per-workflow email toggle. Step actions:
-  `update` (snapshot + update + reboot if needed) · `update_nosnap` · `delete existing snapshots` · `graceful shutdown + offline snapshot (stays off)` · `reboot (graceful)` · `shutdown` · `power off (PVE stop)` · `power on (PVE start, waits for SSH)`.
+  `update` (snapshot + update + always reboot when `allow_reboot` is on) · `update_nosnap` · `delete existing snapshots` · `graceful shutdown + offline snapshot (stays off)` · `reboot (graceful)` · `shutdown` · `power off (PVE stop)` · `power on (PVE start, waits for SSH)` · `apt clean + autoremove` (Debian/Ubuntu hosts; skipped elsewhere).
 - **Proxmox integration** — snapshots before updates (with blockers detection for PCI passthrough/RDM), snapshot pruning, offline snapshots, start/stop/reboot, VM list and guest-agent IP lookup for the Add-host wizard.
 - **Notifications** — HTML emails (plain-text fallback) for per-host results and workflow summaries, test button, optional per-workflow suppression.
 - **Security** — single password login (changeable in-app), optional CIDR access allow-list, audit log, dashboard password stored only as a PBKDF2 hash, Proxmox token and SMTP password encrypted at rest with a separate `secrets.key` (0600), host root key auth only (passwords used once for key setup and never stored).
@@ -120,10 +120,12 @@ Per-host fields (managed by the UI): `id`, `name`, `ssh`, `vmid`, `node`, `type`
    - package upgrade with the distro's package manager (excludes honoured for `dnf`),
    - compose stacks discovered via Docker labels → `pull` → `down` → `up -d --remove-orphans --wait` (as `docker_user` when configured, otherwise root),
    - selected app update commands,
-   - reboot only if the OS requires it and *allow reboot* is on.
+   - reboot when *allow reboot* is on (always, not only when the OS asks for it).
 3. If a reboot happened the app waits for the host to go **down**, then to answer SSH again; otherwise it just checks reachability.
 4. Post-boot services are started (`postboot`, e.g. `mysqld` on a Zabbix appliance), `verify_services` must report `active`.
 5. The host is probed (OS, pending updates, stacks, reboot flag), state is written, notifications are sent, audit log records the run.
+
+`update` steps reboot **every time** after the package upgrade (as long as *allow reboot* is on for the host), regardless of whether the OS flagged a reboot as required — so a following `apt clean + autoremove` step runs on the freshly booted system. The `apt clean + autoremove` action runs `apt-get clean` and `apt-get -y autoremove` on Debian/Ubuntu hosts and logs a skip on hosts without `apt-get`.
 
 Snapshots are not rolled back automatically — use the snapshot button in the dashboard if a host misbehaves; `delete existing snapshots` is available as a workflow step.
 

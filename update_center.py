@@ -489,7 +489,15 @@ def is_self(host):
     return bool(HOSTS[host].get("self"))
 
 
-WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "offline_snapshot", "reboot", "shutdown", "stop", "start")
+WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "offline_snapshot", "reboot", "shutdown", "stop", "start", "apt_cleanup")
+
+APT_CLEANUP_CMD = (
+    'if ! command -v apt-get >/dev/null 2>&1; then '
+    'echo "apt-get not found — skipping apt cleanup (not a Debian/Ubuntu host)"; exit 0; fi; '
+    'export DEBIAN_FRONTEND=noninteractive; echo "running apt-get clean"; apt-get -q clean; '
+    'echo "running apt-get autoremove"; apt-get -qy autoremove; rc=$?; '
+    'echo "apt cleanup done rc=$rc"; exit $rc'
+)
 
 
 def all_snapshots(host):
@@ -965,10 +973,10 @@ fi
 # APPS_HOOK
 
 date +%s > "$STATE/lastrun"
-if [ "$REBOOT_NEEDED" = 1 ] && [ "$ALLOW_REBOOT" = 1 ]; then
-  log "reboot required, rebooting"; touch "$STATE/reboot-pending"; sync; systemctl reboot
+if [ "$ALLOW_REBOOT" = 1 ]; then
+  log "reboot (always after update; detected need=$REBOOT_NEEDED), rebooting"; touch "$STATE/reboot-pending"; sync; systemctl reboot
 else
-  log "done (reboot needed=$REBOOT_NEEDED allowed=$ALLOW_REBOOT)"
+  log "done (reboot skipped: allow_reboot is off; detected need=$REBOOT_NEEDED)"
 fi
 """
 
@@ -1405,6 +1413,35 @@ def run_workflow_batch(batch_id):
                     ok = True
                 else:
                     raise RuntimeError("host did not go down / come back after reboot (15 min)")
+            except Exception as e:
+                log_append(rid, f"ERROR: {e}")
+            with RUNS_LOCK:
+                RUNS[rid]["status"] = "ok" if ok else "failed"
+                RUNS[rid]["finished"] = time.time()
+                RUN_STORE[rid]["status"] = RUNS[rid]["status"]
+                RUN_STORE[rid]["finished"] = RUNS[rid]["finished"]
+            st["status"] = "ok" if ok else "failed"
+        elif act == "apt_cleanup":
+            rid = f"{int(time.time() * 1000)}-{h}-apt_cleanup"
+            with RUNS_LOCK:
+                RUNS[rid] = {"host": h, "status": "running", "log": [], "started": time.time(),
+                             "finished": None, "snapshot": None}
+                RUN_STORE[rid] = {"id": rid, "host": h, "status": "running", "started": time.time(),
+                                  "finished": None, "snapshot": None}
+            ok = False
+            try:
+                log_append(rid, f"apt cleanup on {h}")
+                if is_self(h):
+                    proc = subprocess.run(["sudo", "-n", SELF_HELPER, "apt-cleanup"],
+                                          capture_output=True, text=True, timeout=900)
+                    rc, out = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+                else:
+                    rc, out = ssh_exec(h, APT_CLEANUP_CMD, timeout=900)
+                for line in out.splitlines():
+                    if line.strip():
+                        log_append(rid, line.strip())
+                log_append(rid, f"apt cleanup finished rc={rc}")
+                ok = rc == 0
             except Exception as e:
                 log_append(rid, f"ERROR: {e}")
             with RUNS_LOCK:

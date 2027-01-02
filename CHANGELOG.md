@@ -2,6 +2,18 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.26.0] - 2026-12-31
+
+### Added
+- New workflow step **`apt clean + autoremove`** (`apt_cleanup`): runs `apt-get clean` and `apt-get -y autoremove` (non-interactive) on Debian/Ubuntu hosts over SSH; logs a skip and succeeds on hosts without `apt-get`. On the update-center host itself it runs through the root-owned helper (`uc-self-update apt-cleanup`, strict arg check). Shown in the workflow editor action list; included in backend action validation. Intended to be placed after an OS update/reboot.
+
+### Changed
+- **`update` / `update_nosnap` now always reboot after the package upgrade** when *allow reboot* is on for the host — no longer conditional on the OS reporting a required reboot (log line: `reboot (always after update; detected need=…)` or `reboot skipped: allow_reboot is off`). Same behaviour in the remote update script and the self-update helper.
+- Workflow editor label for update changed to "update (snapshot + always reboot)"; README updated (workflow actions, how an update runs).
+
+### Verified
+- Mocked workflow batch: `apt_cleanup` remote command contains `apt-get -q clean` and `apt-get -qy autoremove`, run log shows step output and `finished rc=0`, status `ok`; non-zero rc → step `failed` and host recorded in `failed`. Helper: `apt-cleanup` on a non-apt host prints skip and exits 0; extra arguments rejected (exit 2). Both update scripts show the unconditional `ALLOW_REBOOT=1` reboot branch. Python compile, JS syntax, handler/id/wf-action drift clean, unslop 0, impeccable align 0, `bash -n` ok.
+
 ## [v0.25.1] - 2026-12-31
 
 ### Changed

@@ -4,6 +4,23 @@
 # and then performs the self-update of the container itself (OS packages + docker compose stacks + selected apps).
 set -uo pipefail
 
+# Special mode: workflow "apt cleanup" step (no update, no reboot)
+if [ "${1:-}" = "apt-cleanup" ]; then
+  shift
+  [ "$#" -eq 0 ] || { echo "refusing extra arguments"; exit 2; }
+  if ! command -v apt-get >/dev/null 2>&1; then
+    echo "apt-get not found — skipping apt cleanup (not a Debian/Ubuntu host)"
+    exit 0
+  fi
+  echo "running apt-get clean"
+  apt-get -q clean || true
+  echo "running apt-get autoremove"
+  DEBIAN_FRONTEND=noninteractive apt-get -qy autoremove
+  rc=$?
+  echo "apt cleanup done rc=$rc"
+  exit $rc
+fi
+
 ALLOW_REBOOT=1
 RECREATE=1
 EXCLUDE_PKGS=""
@@ -129,8 +146,8 @@ if [ -n "$APPS" ]; then
 fi
 
 date +%s > "$STATE/lastrun"
-if [ "$REBOOT_NEEDED" = 1 ] && [ "$ALLOW_REBOOT" = 1 ]; then
-  log "reboot required, rebooting"; touch "$STATE/reboot-pending"; sync; systemctl reboot
+if [ "$ALLOW_REBOOT" = 1 ]; then
+  log "reboot (always after update; detected need=$REBOOT_NEEDED), rebooting"; touch "$STATE/reboot-pending"; sync; systemctl reboot
 else
-  log "done (reboot needed=$REBOOT_NEEDED allowed=$ALLOW_REBOOT)"
+  log "done (reboot skipped: allow_reboot is off; detected need=$REBOOT_NEEDED)"
 fi

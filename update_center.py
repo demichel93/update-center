@@ -29,9 +29,7 @@ CONFIG_PATH = os.environ.get("UC_CONFIG", os.path.join(APP_DIR, "config.json"))
 with open(CONFIG_PATH) as _f:
     CONFIG = json.load(_f)
 
-# ---- secrets at rest (SMTP password, Proxmox API token) -------------------
-# Stdlib-only authenticated encryption: HMAC-SHA256 keystream (counter mode) + HMAC-SHA256 tag.
-# The 32-byte key lives next to config.json in secrets.key (mode 0600), never in config.json.
+# Secrets (SMTP password, PVE token) are encrypted with an HMAC-SHA256 keystream + tag; key in secrets.key (0600).
 SECRETS_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "secrets.key")
 SECRET_PREFIX = "enc:v1:"
 
@@ -337,10 +335,9 @@ def migrate_plain_secrets():
 try:
     migrate_plain_secrets()
 except Exception as _e:
-    raise SystemExit(f"secrets error: {_e} — restore {SECRETS_KEY_FILE} or re-enter the Proxmox token / SMTP password in Settings")
+    raise SystemExit(f"secrets error: {_e}. Restore {SECRETS_KEY_FILE} or re-enter the Proxmox token / SMTP password in Settings")
 
 
-# ---------------------------------------------------------------- mail
 
 def _mail_html(title, intro, rows=None, log_lines=None):
     """Small self-contained HTML email body."""
@@ -422,7 +419,7 @@ def notify_run(host, status, log_lines):
     color = "#1f8a4c" if status == "ok" else ("#c0392b" if status == "failed" else "#8b98a8")
     html_body = _mail_html(
         f"{host}: update {status}",
-        f"Host {cfg.get('name', host)} — {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Host {cfg.get('name', host)} at {time.strftime('%Y-%m-%d %H:%M:%S')}",
         rows=[("Host", f"{cfg.get('name', host)} ({cfg.get('ssh', '')})", None),
               ("Status", status, color),
               ("Snapshot", str(((STATE.get(host) or {}).get("last_run") or {}).get("snapshot") or "–"), None)],
@@ -475,7 +472,6 @@ def notify_batch(batch):
     audit("mail.sent" if ok else "mail.failed", f"batch {batch.get('name', batch['id'])}: {msg}")
 
 
-# ---------------------------------------------------------------- ssh
 
 def ssh_argv(host):
     return ["ssh", "-i", SSH_KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
@@ -493,7 +489,7 @@ WORKFLOW_ACTIONS = ("update", "update_nosnap", "delsnap", "offline_snapshot", "r
 
 APT_CLEANUP_CMD = (
     'if ! command -v apt-get >/dev/null 2>&1; then '
-    'echo "apt-get not found — skipping apt cleanup (not a Debian/Ubuntu host)"; exit 0; fi; '
+    'echo "apt-get not found: skipping apt cleanup (not a Debian/Ubuntu host)"; exit 0; fi; '
     'export DEBIAN_FRONTEND=noninteractive; echo "running apt-get clean"; apt-get -q clean; '
     'echo "running apt-get autoremove"; apt-get -qy autoremove; rc=$?; '
     'echo "apt cleanup done rc=$rc"; exit $rc'
@@ -817,7 +813,6 @@ def ssh_exec(host, command, timeout=3600):
         return 124, "ssh timeout"
 
 
-# ---------------------------------------------------------------- proxmox api
 
 def pve_api(method, path, params=None):
     if not PVE.get("url") or not PVE.get("token"):
@@ -901,7 +896,6 @@ def take_snapshot(host, run_id):
     return name
 
 
-# ---------------------------------------------------------------- host script
 
 AUTO_UPDATE_SH = r"""#!/bin/bash
 # managed by update-center - daily OS + docker compose updates
@@ -942,7 +936,7 @@ fi
 
 if command -v docker >/dev/null; then
   if ! run_docker info >/dev/null 2>&1; then
-    log "WARNING: docker not reachable as ${DOCKER_USER:-root} — skipping stacks (is the user in the docker group?)"
+    log "WARNING: docker not reachable as ${DOCKER_USER:-root}: skipping stacks (is the user in the docker group?)"
     DOCKER_AVAILABLE=0
   else
     log "docker reachable as ${DOCKER_USER:-root}"
@@ -971,7 +965,7 @@ if [ "${DOCKER_AVAILABLE:-0}" = 1 ]; then
   done
 fi
 
-# APPS_HOOK
+# APPS_HOOK (replaced at runtime with the host selected app update commands)
 
 date +%s > "$STATE/lastrun"
 if [ "$ALLOW_REBOOT" = 1 ]; then
@@ -1030,7 +1024,7 @@ def build_script(cfg):
                   f'else log "app {name}: not installed, skipped"; fi\n')
     if block:
         block = 'log "updating selected apps"\n' + block
-    return AUTO_UPDATE_SH.replace("# APPS_HOOK", block)
+    return AUTO_UPDATE_SH.replace("# APPS_HOOK (replaced at runtime with the host selected app update commands)", block)
 
 
 def install_script(host, env_lines=None):
@@ -1045,7 +1039,6 @@ def install_script(host, env_lines=None):
     return ssh_exec(host, cmd, timeout=60)
 
 
-# ---------------------------------------------------------------- probe
 
 def probe(host):
     # send probe over stdin so quoting is not an issue
@@ -1072,7 +1065,6 @@ def probe(host):
     return info
 
 
-# ---------------------------------------------------------------- update run
 
 def log_append(run_id, line):
     with RUNS_LOCK:
@@ -1555,7 +1547,6 @@ def run_log(run_id, offset=0):
     return "\n".join(lines[offset:]) + ("\n" if len(lines) > offset else ""), len(lines)
 
 
-# ---------------------------------------------------------------- http
 
 SESSIONS = {}          # token -> expiry epoch
 SESSION_TTL = 7 * 86400
@@ -1585,7 +1576,7 @@ def login_failed(ip):
     LOGIN_FAILS.setdefault(ip, []).append(time.time())
 
 LOGIN_HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>update-center login</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>update-center login</title>
 <style>
 html{color-scheme:dark}
 body{margin:0;background:#0f1720;color:#e6edf5;font:14px/1.5 ui-sans-serif,system-ui,sans-serif;
@@ -1594,17 +1585,19 @@ form{background:#152130;border:1px solid #2e4a66;border-radius:8px;padding:26px 
 .brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;margin:0 0 16px}
 .brand-mark{width:24px;height:24px;border-radius:5px;background:linear-gradient(135deg,#1d6fb8,#0f4f8a);display:inline-flex;
             align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff}
+label{display:block;font-size:13px;color:#c3d3e3;margin-bottom:4px}
 input{width:100%;box-sizing:border-box;background:#0e1926;color:#e6edf5;border:1px solid #2e4a66;
-      border-radius:4px;padding:9px 10px;font:inherit;margin-bottom:10px}
+      border-radius:4px;padding:9px 10px;font-size:16px;font-family:inherit;margin-bottom:10px}
 input:focus-visible{outline:2px solid #3da9ff;outline-offset:1px}
-button{width:100%;background:#1a72b8;border:1px solid #2a8ade;color:#fff;border-radius:4px;padding:9px;font:inherit;cursor:pointer}
+button{width:100%;min-height:44px;background:#1a72b8;border:1px solid #2a8ade;color:#fff;border-radius:4px;padding:9px;font:inherit;cursor:pointer}
 button:hover{background:#145d99}
 #err{color:#ff9a9a;font-size:13px;min-height:18px;margin-bottom:6px}
 </style></head><body>
 <form onsubmit="return login(event)">
 <h1 class="brand"><span class="brand-mark">UC</span> update-center</h1>
- <div id="err"></div>
- <input id="pw" type="password" aria-label="Password" placeholder="password" autofocus autocomplete="current-password">
+ <div id="err" role="alert"></div>
+ <label for="pw">Password</label>
+ <input id="pw" type="password" placeholder="password" autofocus autocomplete="current-password">
  <button type="submit">Log in</button>
 </form>
 <script>
@@ -1660,8 +1653,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         cookie_authed = bool(self._cookie(COOKIE))
         if origin is None or origin == "null" or origin == "":
-            # Non-browser clients (Basic auth / curl) have no Origin; browsers always send
-            # one for cross-site POSTs, so a cookie session without a real Origin is rejected.
+            # Browsers send Origin on cross-site POSTs; allow a missing Origin only without a session cookie.
             if not cookie_authed:
                 return True
             ref = self.headers.get("Referer")
@@ -2154,9 +2146,9 @@ if __name__ == "__main__":
         print(f"resolve_nodes: {e}", flush=True)
     _ph = (CONFIG.get("auth") or {}).get("password_hash") or ""
     if not _ph:
-        print("WARNING: auth.password is empty — logins are refused until it is set in config.json", flush=True)
+        print("WARNING: auth.password is empty: logins are refused until it is set in config.json", flush=True)
     elif verify_password("CHANGE-ME", _ph):
-        print("WARNING: dashboard password is still the default CHANGE-ME — change it in Settings", flush=True)
+        print("WARNING: dashboard password is still the default CHANGE-ME: change it in Settings", flush=True)
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     if TLS_ON:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

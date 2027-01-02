@@ -5,7 +5,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.27.2] - 2026-12-31
 
 ### Changed
-- README review: updated stale statements after the recent changes — OS updates feature bullet (apt clean/update/upgrade sequence + always reboot), self-host exception in the reboot explanation and in the `update_nosnap` step, `reboot`/`shutdown`/`stop` step notes about the update-center host itself, SSH vs local-helper clarification, Limitations bullet for the self host, and Development layout now lists `self-update-helper.sh` and `LICENSE`.
+- README review: updated stale statements after the recent changes, OS updates feature bullet (apt clean/update/upgrade sequence + always reboot), self-host exception in the reboot explanation and in the `update_nosnap` step, `reboot`/`shutdown`/`stop` step notes about the update-center host itself, SSH vs local-helper clarification, Limitations bullet for the self host, and Development layout now lists `self-update-helper.sh` and `LICENSE`.
 
 ### Verified
 - Docs only; statements checked against `do_update`/`run_workflow_batch` and the update/helper scripts.
@@ -13,7 +13,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.27.1] - 2026-12-31
 
 ### Fixed
-- **Self-update killed the app/workflow**: updating the update-center host itself (`self`) after the always-reboot change passed `ALLOW_REBOOT=1` to the helper, which restarted the container mid-run — the update-center process died, the run was left `running` and marked `interrupted` after boot (workflow aborted). For `self`, `do_update()` now always passes `ALLOW_REBOOT=0` and logs `self-update: container reboot disabled (update-center runs inside this host)`; packages/compose stacks still update, no restart. README notes this for the `update` step.
+- **Self-update killed the app/workflow**: updating the update-center host itself (`self`) after the always-reboot change passed `ALLOW_REBOOT=1` to the helper, which restarted the container mid-run, the update-center process died, the run was left `running` and marked `interrupted` after boot (workflow aborted). For `self`, `do_update()` now always passes `ALLOW_REBOOT=0` and logs `self-update: container reboot disabled (update-center runs inside this host)`; packages/compose stacks still update, no restart. README notes this for the `update` step.
 
 ### Verified
 - Mocked `do_update` on a `self` host: Popen argv `['sudo','-n','/usr/local/libexec/uc-self-update','ALLOW_REBOOT=0']`, log line present, status `ok`; Python compile.
@@ -21,7 +21,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.27.0] - 2026-12-31
 
 ### Changed
-- Debian/Ubuntu update sequence in `AUTO_UPDATE_SH` and `self-update-helper.sh` now follows the user's routine: `apt-get clean` → `apt-get update` → `apt-get upgrade --with-new-pkgs` (non-interactive, `--force-confold` kept). `--with-new-pkgs` matches `apt upgrade` semantics: new dependency packages (new kernel image/headers for `linux-image-amd64` metas) are installed, so kernel security updates are no longer left "kept back" — without permitting package removals like `full-upgrade`. README updated for the new apt sequence.
+- Debian/Ubuntu update sequence in `AUTO_UPDATE_SH` and `self-update-helper.sh` now follows the user's routine: `apt-get clean` → `apt-get update` → `apt-get upgrade --with-new-pkgs` (non-interactive, `--force-confold` kept). `--with-new-pkgs` matches `apt upgrade` semantics: new dependency packages (new kernel image/headers for `linux-image-amd64` metas) are installed, so kernel security updates are no longer left "kept back", without permitting package removals like `full-upgrade`. README updated for the new apt sequence.
 
 ### Verified
 - Python compile, `bash -n self-update-helper.sh`, both scripts show the clean/update/upgrade lines; on nas-linux, `apt-get -s full-upgrade` earlier confirmed the previously held-back kernel metas require the new 6.1.0-61 image/headers, which `--with-new-pkgs upgrade` allows.
@@ -29,7 +29,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.26.3] - 2026-12-31
 
 ### Fixed
-- **Update step reboot detection regression**: `do_update()` looked for the old script message `"reboot required, rebooting"` to decide whether a reboot happened, so after the always-reboot change it treated reboots as no-op, skipped waiting for the host to go down and come back, and marked the update `ok` while the VM was still going down — causing the following `apt clean + autoremove` step to fail with `ssh: connect ... Connection refused`. Detection now also matches `", rebooting"`, restoring the down/up wait (log: `waiting for host to go down...` → `host rebooted and reachable`).
+- **Update step reboot detection regression**: `do_update()` looked for the old script message `"reboot required, rebooting"` to decide whether a reboot happened, so after the always-reboot change it treated reboots as no-op, skipped waiting for the host to go down and come back, and marked the update `ok` while the VM was still going down, causing the following `apt clean + autoremove` step to fail with `ssh: connect ... Connection refused`. Detection now also matches `", rebooting"`, restoring the down/up wait (log: `waiting for host to go down...` → `host rebooted and reachable`).
 
 ### Verified
 - Mocked `do_update` with the real script output line `reboot (always after update; detected need=0), rebooting` → `wait_reboot` called (1), `wait_ssh` not called, status `ok`, log shows `waiting for host to go down...` / `host rebooted and reachable`; Python compile.
@@ -37,7 +37,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.26.2] - 2026-12-31
 
 ### Changed
-- README: added a "Workflow steps in detail" section describing every workflow action (`update`, `update_nosnap`, `delsnap`, `offline_snapshot`, `reboot`, `shutdown`, `stop`, `start`, `apt_cleanup`) — what it does, waits/timeouts, reboot behaviour, Proxmox vs SSH requirements and self-host restrictions — plus a note that failed steps skip the rest of the workflow.
+- README: added a "Workflow steps in detail" section describing every workflow action (`update`, `update_nosnap`, `delsnap`, `offline_snapshot`, `reboot`, `shutdown`, `stop`, `start`, `apt_cleanup`), what it does, waits/timeouts, reboot behaviour, Proxmox vs SSH requirements and self-host restrictions, plus a note that failed steps skip the rest of the workflow.
 
 ### Verified
 - Docs only; action descriptions checked against `run_workflow_batch` and the update scripts.
@@ -56,7 +56,7 @@ All notable changes to **update-center** are documented here.
 - New workflow step **`apt clean + autoremove`** (`apt_cleanup`): runs `apt-get clean` and `apt-get -y autoremove` (non-interactive) on Debian/Ubuntu hosts over SSH; logs a skip and succeeds on hosts without `apt-get`. On the update-center host itself it runs through the root-owned helper (`uc-self-update apt-cleanup`, strict arg check). Shown in the workflow editor action list; included in backend action validation. Intended to be placed after an OS update/reboot.
 
 ### Changed
-- **`update` / `update_nosnap` now always reboot after the package upgrade** when *allow reboot* is on for the host — no longer conditional on the OS reporting a required reboot (log line: `reboot (always after update; detected need=…)` or `reboot skipped: allow_reboot is off`). Same behaviour in the remote update script and the self-update helper.
+- **`update` / `update_nosnap` now always reboot after the package upgrade** when *allow reboot* is on for the host, no longer conditional on the OS reporting a required reboot (log line: `reboot (always after update; detected need=…)` or `reboot skipped: allow_reboot is off`). Same behaviour in the remote update script and the self-update helper.
 - Workflow editor label for update changed to "update (snapshot + always reboot)"; README updated (workflow actions, how an update runs).
 
 ### Verified
@@ -77,7 +77,7 @@ All notable changes to **update-center** are documented here.
   - `smtp.password` and `pve.token` are encrypted at rest (`smtp.password_enc`, `pve.token_enc`) with a stdlib-only authenticated cipher (HMAC-SHA256 keystream + HMAC-SHA256 tag, random 16-byte nonce per save, `enc:v1:` prefix). The 32-byte key is generated automatically in `/etc/update-center/secrets.key` (mode 0600, next to `config.json`). Tampering or a wrong key is rejected; the server refuses to start with a clear message instead of silently using blanks.
   - The dashboard admin password is stored only as a salted **PBKDF2-HMAC-SHA256 hash** (`auth.password_hash`, 200,000 iterations) and never written back in plaintext; login, Basic auth and password change use constant-time verification.
   - Existing configs are migrated automatically on first start (plaintext fields are encrypted/hashed and removed from the file); every save rotates the encryption nonce.
-  - `secrets.key` must be kept with config backups — if lost, re-enter the Proxmox token / SMTP password in Settings (the dashboard password must then be reset in `config.json`).
+  - `secrets.key` must be kept with config backups, if lost, re-enter the Proxmox token / SMTP password in Settings (the dashboard password must then be reset in `config.json`).
 
 ### Verified
 - Migration test: plaintext config → disk contains only `password_enc`/`token_enc` and `auth.password_hash`, no plaintext; values round-trip in-process and in a fresh interpreter; two saves produce different ciphertexts decrypting to the same value; tampered ciphertext and wrong key both raise. API login with migrated hash, password change (new hash stored, old sessions 401, new cookie 200), settings save preserving encrypted SMTP password. Python compile, JS syntax, handler/id checks, unslop 0, impeccable align 0, deploy scripts `bash -n`.
@@ -174,12 +174,12 @@ All notable changes to **update-center** are documented here.
 ## [v0.21.1] - 2026-12-30
 
 ### Verified
-- Python compile, no unused module-level functions, no duplicate ids, all inline handlers defined, every icon-only button has an aria-label, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; workflow step rows (handle + up/down/remove) checked on 390 px phone — no horizontal overflow and readable wrapping; live smoke: workflow step order saved and returned unchanged, `notify_email` defaulting to `true`.
+- Python compile, no unused module-level functions, no duplicate ids, all inline handlers defined, every icon-only button has an aria-label, JS syntax, unslop detector 0, `impeccable measure align` 0 findings; workflow step rows (handle + up/down/remove) checked on 390 px phone, no horizontal overflow and readable wrapping; live smoke: workflow step order saved and returned unchanged, `notify_email` defaulting to `true`.
 
 ## [v0.21.0] - 2026-12-30
 
 ### Added
-- Workflow steps can be reordered: each step has a numbered drag handle (`⠿`, HTML5 drag & drop) plus ↑ / ↓ buttons for touch/keyboard use; order saves with the workflow. "+ Add step" still appends — add anywhere then drag it into place.
+- Workflow steps can be reordered: each step has a numbered drag handle (`⠿`, HTML5 drag & drop) plus ↑ / ↓ buttons for touch/keyboard use; order saves with the workflow. "+ Add step" still appends, add anywhere then drag it into place.
 
 ### Verified
 - Chromium: ↑ on step 3 swaps it with step 2 and renumbers; synthetic dragstart/dragover moves the first step to the end, no `dragging` class left behind; JS syntax, unslop detector 0, impeccable align 0.
@@ -205,7 +205,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.19.0] - 2026-12-30
 
 ### Added
-- Per-host **Docker user** (`docker_user`, optional): when set, every docker command in the update script — stack discovery (`ps`/`inspect`) and `docker compose pull/down/up` — runs as that user via `su - <user> -c …`; empty/root keeps the old behaviour. The script logs which user it uses and warns if the user cannot reach the docker socket. Field is in the Add-host wizard and Edit-host dialog; username validated (`[a-z_][a-z0-9_-]*`).
+- Per-host **Docker user** (`docker_user`, optional): when set, every docker command in the update script, stack discovery (`ps`/`inspect`) and `docker compose pull/down/up`, runs as that user via `su - <user> -c …`; empty/root keeps the old behaviour. The script logs which user it uses and warns if the user cannot reach the docker socket. Field is in the Add-host wizard and Edit-host dialog; username validated (`[a-z_][a-z0-9_-]*`).
 
 ### Verified
 - Host save accepts `michalm`, rejects invalid usernames; generated script passes `bash -n`; `run_compose` quoting tested with spaces in project/path through a fake `su`/`docker`; Python compile, JS syntax, unslop detector 0, impeccable align 0.
@@ -393,7 +393,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.10.1] - 2026-12-30
 
 ### Changed
-- Add-host wizard auto-flow: picking a VM fills IP (guest agent), runs the SSH key test, and jumps straight to the auth step when key auth already works — only pick, Next, Finish left.
+- Add-host wizard auto-flow: picking a VM fills IP (guest agent), runs the SSH key test, and jumps straight to the auth step when key auth already works, only pick, Next, Finish left.
 
 ### Verified
 - JS syntax, unslop detector 0, impeccable align 0, Python compile.
@@ -444,7 +444,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.8.0] - 2026-12-30
 
 ### Added
-- **Proxmox API settings in the dashboard** (Settings → Proxmox API): URL, token (masked, blank keeps existing), verify TLS, timeout, snapshot prefix, keep snapshots — stored in `config.json` via `POST /api/settings/pve`; snapshot cache cleared on save; audit event `settings.pve`.
+- **Proxmox API settings in the dashboard** (Settings → Proxmox API): URL, token (masked, blank keeps existing), verify TLS, timeout, snapshot prefix, keep snapshots, stored in `config.json` via `POST /api/settings/pve`; snapshot cache cleared on save; audit event `settings.pve`.
 - Add-host wizard shows a friendly error ("Proxmox host unreachable…") plus a **Configure Proxmox** button that opens Settings; PVE error strings centralised in `pve_error_text()`.
 
 ## [v0.7.0] - 2026-12-30
@@ -633,7 +633,7 @@ All notable changes to **update-center** are documented here.
 ## [v0.1.2] - 2026-12-30
 
 ### Added
-- `deploy-remote.sh` — deploy into an LXC created in the Proxmox GUI from the workstation over SSH; no `pct` / PVE host shell needed.
+- `deploy-remote.sh`, deploy into an LXC created in the Proxmox GUI from the workstation over SSH; no `pct` / PVE host shell needed.
 
 ## [v0.1.1] - 2026-12-30
 
@@ -643,10 +643,10 @@ All notable changes to **update-center** are documented here.
 ## [v0.1.0] - 2026-12-30
 
 ### Added
-- `update_center.py` — stdlib-only Python web service: `/api/state`, per-host `probe`, `update`, `install`, `rollback`, live run log; HTTP Basic auth.
-- `index.html` — dashboard: host status (online, pending updates, reboot needed, compose stacks), manual Check / Update / Update without snapshot / Push script buttons, live log view, snapshot list with rollback.
+- `update_center.py`, stdlib-only Python web service: `/api/state`, per-host `probe`, `update`, `install`, `rollback`, live run log; HTTP Basic auth.
+- `index.html`, dashboard: host status (online, pending updates, reboot needed, compose stacks), manual Check / Update / Update without snapshot / Push script buttons, live log view, snapshot list with rollback.
 - Proxmox API integration: pre-update snapshots (`pre-update-<ts>`, keep last 2), auto-detection of VMs that cannot be snapshotted (PCI/USB passthrough, RDM disks), snapshot skipped gracefully with reason logged.
 - `auto-update.sh` (pushed to hosts by the dashboard): apt / dnf / zypper OS updates, compose discovery via container labels, `autoupdate: false` label opt-out, pull → down → up (or pull → up), conditional reboot, post-boot service start.
 - Update run flow: snapshot → push script → run over SSH → wait for host after reboot → start postboot services → verify services → refresh probe.
-- `deploy.sh` — creates the Debian 12 LXC on the Proxmox host, installs the app, systemd unit, generates SSH key.
+- `deploy.sh`, creates the Debian 12 LXC on the Proxmox host, installs the app, systemd unit, generates SSH key.
 - `update-center.service`, `config.example.json`.

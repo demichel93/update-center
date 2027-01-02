@@ -10,7 +10,13 @@
         --top:#0b1520; --side:#101b27; }
 * { box-sizing:border-box }
 html { color-scheme:dark }
-body { margin:0; min-height:100vh; display:grid; grid-template-columns:228px minmax(0,1fr); grid-template-rows:52px minmax(0,1fr);
+footer.sitefoot { grid-column:2; grid-row:3; padding:12px 22px; color:var(--dim); font-size:12px; border-top:1px solid var(--line);
+                 display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap }
+footer.sitefoot a { color:var(--acc); text-decoration:none }
+footer.sitefoot a:hover { text-decoration:underline }
+.scrollhint { display:none; font-size:12px; margin-bottom:6px }
+#errbar { display:none; margin-bottom:10px; padding:8px 12px; border-radius:4px; background:rgba(242,109,109,.14); color:#ff9a9a; font-size:13px }
+body { margin:0; min-height:100vh; display:grid; grid-template-columns:228px minmax(0,1fr); grid-template-rows:52px minmax(0,1fr) auto;
        background:var(--bg); color:var(--txt); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
        -webkit-font-smoothing:antialiased }
 ::selection { background:#1d6fb8; color:#fff }
@@ -31,7 +37,8 @@ body { margin:0; min-height:100vh; display:grid; grid-template-columns:228px min
 .navitem .ico { width:16px; text-align:center; color:#7fa3c4; font-size:13px }
 main { grid-column:2; grid-row:2; padding:18px 22px 48px; max-width:1600px; width:100%; min-width:0 }
 .pagehead { display:flex; align-items:baseline; gap:12px; margin-bottom:10px }
-.pagehead h2 { font-size:19px; margin:0; font-weight:600 }
+.pagehead h1 { font-size:19px; margin:0; font-weight:600 }
+.mtitle { font-size:14px; font-weight:650; margin:0 }
 .pagehead .dim { font-size:12.5px }
 .summary { display:flex; gap:12px; flex-wrap:wrap; color:var(--dim); font-size:12.5px; margin-bottom:14px }
 .summary > span { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 14px; display:inline-flex;
@@ -45,11 +52,9 @@ th { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#8aa2
      border-bottom:1px solid #2a4259 }
 tbody tr:last-child td { border-bottom:none }
 tbody tr:hover td { background:#1b2d40 }
-tbody tr.row-active td { background:rgba(61,169,255,.10); animation:rowpulse 2s ease-in-out infinite }
+tbody tr.row-active td { background:rgba(61,169,255,.12) }
 tbody tr.row-active td:first-child { box-shadow:inset 3px 0 0 var(--acc) }
 tbody tr.row-active:hover td { background:rgba(61,169,255,.17) }
-@keyframes rowpulse { 0%,100% { background:rgba(61,169,255,.07) } 50% { background:rgba(61,169,255,.16) } }
-@media (prefers-reduced-motion: reduce) { tbody tr.row-active td { animation:none } }
 .pill { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; background:#22364b; color:#a9bdd1;
         white-space:nowrap; letter-spacing:.01em }
 .ok { color:#7fe0a2; background:rgba(95,208,138,.14) }
@@ -60,13 +65,14 @@ tbody tr.row-active:hover td { background:rgba(61,169,255,.17) }
 button { background:#1c3046; color:#dbe7f3; border:1px solid var(--line2); border-radius:4px; padding:6px 12px; font-size:12.5px;
          line-height:1.2; cursor:pointer; white-space:nowrap; transition:background .12s, border-color .12s }
 button:hover { background:#24405c; border-color:#3f6388 }
+a, select, summary, label, input[type=checkbox], input[type=radio] { cursor:pointer }
 button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--acc); outline-offset:1px }
 input, select { background:#0e1926; color:var(--txt); border:1px solid var(--line2); border-radius:4px; padding:6px 9px; font:inherit; font-size:13px }
 input[type=checkbox] { padding:0; accent-color:var(--acc); width:auto }
 button.primary { background:#1a72b8; border-color:#2a8ade; color:#fff }
 button.primary:hover { background:#145d99 }
 button.danger { background:#3a1c20; border-color:#6b2a31; color:#ffc7cb }
-button:disabled { opacity:.45; cursor:default }
+button:disabled, select:disabled, input:disabled { opacity:.45; cursor:not-allowed }
 .actions { display:flex; gap:6px; align-items:flex-start; flex-wrap:wrap }
 .more { padding:4px 9px; font-size:14px; line-height:1.1 }
 .menu-pop { background:var(--panel2); border:1px solid var(--line2); border-radius:4px; padding:5px; display:flex; flex-direction:column;
@@ -98,7 +104,8 @@ th:last-child { background:var(--panel2) }
 tbody tr:hover td:last-child { background:#1b2d40 }
 @media (max-width:1100px) { th:last-child, td:last-child { position:static; box-shadow:none } }
 @media (max-width:900px) {
-  body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) }
+  body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto }
+  footer.sitefoot { grid-column:1; grid-row:4; padding:12px }
   .topbar { flex-wrap:wrap; padding:8px 12px; row-gap:6px }
   .topbar .meta { display:none }
   .sidenav { grid-column:1; grid-row:2; flex-direction:row; overflow-x:auto; padding:0; border-right:none; border-bottom:1px solid var(--line) }
@@ -109,14 +116,17 @@ tbody tr:hover td:last-child { background:#1b2d40 }
   main { grid-column:1; grid-row:3; padding:14px }
 }
 @media (max-width:720px) {
-  th:nth-child(3), td:nth-child(3), th:nth-child(7), td:nth-child(7), th:nth-child(9), td:nth-child(9) { display:none }
   th, td { padding:10px 9px }
-  table { min-width:520px }
+  table { min-width:820px }
+  .scrollhint { display:block }
   .summary { flex-wrap:wrap; gap:8px }
+  button, input, select { min-height:44px }
+  button { padding:10px 14px }
+  .more { min-width:44px }
+  .navitem { min-height:44px }
+  .actions { gap:8px }
 }
 @media (max-width:560px) {
-  th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6), th:nth-child(8), td:nth-child(8) { display:none }
-  table { min-width:0 }
   .summary > span { padding:6px 10px; font-size:12px }
   .summary b { font-size:14px }
 }
@@ -150,6 +160,7 @@ td { min-width:0 }
 </nav>
 <main>
   <section id="settings" class="modal wide" style="display:none" role="dialog" aria-modal="true" aria-label="Settings"><div>
+    <h2 class="mtitle">Settings</h2>
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px">
       <b>Email notifications (SMTP)</b>
       <label class="dim"><input type="checkbox" id="sm_enabled"> enabled</label>
@@ -219,7 +230,7 @@ td { min-width:0 }
       <span class="dim" id="sm_msg" style="align-self:center"></span>
     </div>
   </div></section>
-  <div class="pagehead"><h2>Hosts</h2><span class="dim">Virtual machines and containers managed by update-center</span></div>
+  <div class="pagehead"><h1>Hosts</h1><span class="dim">Virtual machines and containers managed by update-center</span></div>
   <div class="actionbar">
     <button onclick="updateBatch(false)" title="Run selected hosts in dependency order">Update selected</button>
     <select id="wf_select" aria-label="Workflow to run" title="Workflow to run" style="max-width:260px" onchange="render()"></select>
@@ -227,17 +238,19 @@ td { min-width:0 }
     <button onclick="wfOpen()" title="Edit workflows">Edit workflows</button>
   </div>
   <div class="summary" id="summary"></div>
+  <div id="errbar" role="alert"></div>
+  <div class="scrollhint dim">Scroll the table horizontally to see all columns.</div>
   <div class="wrap"><table>
     <thead><tr>
-      <th><input type="checkbox" id="selall" onchange="toggleAll(this)"></th>
-      <th>Host</th><th>VM</th><th>Status</th><th>Updates</th><th>Reboot</th><th>Stacks</th>
-      <th>Last run</th><th>Snapshots</th><th>Actions</th>
+      <th scope="col"><input type="checkbox" id="selall" onchange="toggleAll(this)"></th>
+      <th scope="col">Host</th><th scope="col">VM</th><th scope="col">Status</th><th scope="col">Updates</th><th scope="col">Reboot</th><th scope="col">Stacks</th>
+      <th scope="col">Last run</th><th scope="col">Snapshots</th><th scope="col">Actions</th>
     </tr></thead>
     <tbody id="rows"><tr><td colspan="10" class="dim">loading…</td></tr></tbody>
   </table></div>
   <div id="wfmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Workflows">
     <div>
-      <b>Workflows</b>
+      <h2 class="mtitle">Workflows</h2>
       <div id="wf_list" style="margin-top:8px"></div>
       <div id="wf_editor" style="display:none; margin-top:14px; border-top:1px solid var(--line); padding-top:12px">
         <label>Workflow name<br><input id="wf_name" style="width:100%" placeholder="NFS host: update dependants, power off, update main, power back on"></label>
@@ -287,7 +300,7 @@ td { min-width:0 }
   </div>
   <div id="logmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Last run log">
     <div>
-      <b id="log_title">Last run log</b>
+      <h2 class="mtitle" id="log_title">Last run log</h2>
       <div class="dim" id="log_sub" style="font-size:12px; margin:4px 0 8px"></div>
       <pre id="lastlog" style="background:#0a0e12; border:1px solid var(--line); border-radius:8px; padding:12px; max-height:60vh; overflow:auto; white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; line-height:1.55; color:#c6d2df; margin:0"></pre>
       <div style="display:flex; gap:8px; margin-top:12px">
@@ -298,7 +311,7 @@ td { min-width:0 }
   </div>
   <div id="auditmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Audit log">
     <div>
-      <b>Audit log</b>
+      <h2 class="mtitle">Audit log</h2>
       <div class="dim" style="font-size:12px; margin:4px 0 8px">Newest first. Stored in /var/lib/update-center/logs/audit.jsonl</div>
       <div id="audit_list" style="max-height:60vh; overflow:auto"></div>
       <div style="display:flex; gap:8px; margin-top:12px">
@@ -309,7 +322,7 @@ td { min-width:0 }
   </div>
   <div id="wizmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Add host">
     <div>
-      <b id="wz_title">Add host (1 of 4)</b>
+      <h2 class="mtitle" id="wz_title">Add host (1 of 4)</h2>
 
       <div id="wz_step1" style="margin-top:10px">
         <label>Pick a VM from Proxmox (optional)<br>
@@ -360,7 +373,7 @@ td { min-width:0 }
   </div>
   <div id="hostmodal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-label="Edit host">
     <div>
-      <b id="host_title">Host</b>
+      <h2 class="mtitle" id="host_title">Host</h2>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; margin-top:10px">
         <label>ID<br><input id="hf_id" style="width:100%" placeholder="zabbix"></label>
         <label>Name<br><input id="hf_name" style="width:100%" placeholder="Zabbix appliance"></label>
@@ -386,7 +399,7 @@ td { min-width:0 }
   </div>
   <div id="appsmodal" class="modal sm" style="display:none" role="dialog" aria-modal="true" aria-label="Applications on host">
     <div>
-      <b>Applications on <span id="apps_host" class="mono"></span></b>
+      <h2 class="mtitle">Applications on <span id="apps_host" class="mono"></span></h2>
       <p class="dim" style="font-size:12px">Selected apps run their update command during every update of this host.</p>
       <div id="apps_list" style="margin-bottom:10px"></div>
       <div style="display:flex; gap:8px">
@@ -398,7 +411,7 @@ td { min-width:0 }
   </div>
   <div id="bootmodal" class="modal sm" style="display:none" role="dialog" aria-modal="true" aria-label="Install SSH key">
     <div>
-      <b>Install SSH key on <span id="boot_host" class="mono"></span></b>
+      <h2 class="mtitle">Install SSH key on <span id="boot_host" class="mono"></span></h2>
       <p class="dim" style="font-size:12px">The root password is used for this one login only and is not stored.</p>
       <input type="password" id="boot_pw" aria-label="Root password" style="width:100%; margin-bottom:10px" placeholder="root password" onkeydown="if(event.key==='Enter')bootstrapSubmit()">
       <div style="display:flex; gap:8px">
@@ -413,8 +426,9 @@ td { min-width:0 }
     <div id="log"></div>
   </details>
 </main>
+<footer class="sitefoot"><span>update-center <span id="footver"></span></span><a href="https://github.com/demichel93/update-center" target="_blank" rel="noopener">source on GitHub</a></footer>
 <div id="rowmenu" class="menu-pop" style="display:none; position:fixed"></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 let STATE = null, currentRun = null, logOffset = 0, logStatus = "";
@@ -436,7 +450,7 @@ function pill(text, cls) { return `<span class="pill ${cls || ""}">${esc(text)}<
 
 function render() {
   if (!STATE) return;
-  $("verpill").textContent = "v" + (STATE.version || "?");
+  $("verpill").textContent = "v" + (STATE.version || "?"); if ($("footver")) $("footver").textContent = "v" + (STATE.version || "");
   const wsel = $("wf_select"), wcur = wsel.value;
   const wopts = (STATE.workflows || []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("");
   if (wsel.dataset.opts !== wopts) {
@@ -581,7 +595,7 @@ async function testPve() {
   try {
     const r = await api("/api/pve/test", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
     $("pv_msg").textContent = r.ok
-      ? (r.count > 0 ? `connected, ${r.count} VMs visible` : "connected, but no VMs visible — check token ACLs on /vms")
+      ? (r.count > 0 ? `connected, ${r.count} VMs visible` : "connected, but no VMs visible: check token ACLs on /vms")
       : "failed: " + r.error;
   } catch (e) { $("pv_msg").textContent = e.message }
 }
@@ -683,7 +697,7 @@ async function wizFillIp(v) {
       hint.textContent = "IP from guest agent: " + r.ip;
       return r.ip;
     }
-    hint.textContent = "no IP from guest agent" + (r.error ? " — " + r.error : " (agent not installed/running?)");
+    hint.textContent = "no IP from guest agent" + (r.error ? ": " + r.error : " (agent not installed/running?)");
     return "";
   } catch (e) { hint.textContent = "IP lookup failed: " + e.message; return "" }
 }
@@ -848,7 +862,7 @@ function bootstrapHost(id) {
   $("boot_pw").value = "";
   $("boot_msg").textContent = "";
   $("bootmodal").style.display = "flex";
-  $("boot_pw").focus(); // input is already visible, focus immediately
+  $("boot_pw").focus();
 }
 function closeBootstrap() { $("bootmodal").style.display = "none"; bootHost = null; }
 async function bootstrapSubmit() {
@@ -872,7 +886,7 @@ function wfClose() { $("wfmodal").style.display = "none"; setNav("hosts"); }
 function wfRenderList() {
   const wfs = STATE.workflows || [];
   $("wf_list").innerHTML = wfs.map(w => `<div style="display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line)">
-    <div style="flex:1"><b>${esc(w.name)}</b>${w.schedule && w.schedule_enabled ? ` <span class="pill">⏱ ${esc(w.schedule)}</span>` : ""}<div class="dim" style="font-size:12px">${esc(w.steps.map(s => s.host + " → " + s.action).join("; "))}</div></div>
+    <div style="flex:1"><b>${esc(w.name)}</b>${w.schedule && w.schedule_enabled ? ` <span class="pill">scheduled: ${esc(w.schedule)}</span>` : ""}<div class="dim" style="font-size:12px">${esc(w.steps.map(s => s.host + " → " + s.action).join("; "))}</div></div>
     <button onclick="wfRun('${esc(w.id)}')">Run</button>
     ${w.id === "_default" ? "" : `<button onclick="wfEdit('${esc(w.id)}')">Edit</button><button class="danger" onclick="wfDelete('${esc(w.id)}')">Delete</button>`}
   </div>`).join("");
@@ -1033,7 +1047,15 @@ function runWorkflow() {
 }
 
 async function refreshAll() {
-  try { STATE = await api("/api/state"); render(); } catch (e) { toast("state: " + e.message) }
+  try {
+    STATE = await api("/api/state");
+    const eb = $("errbar"); if (eb) eb.style.display = "none";
+    render();
+  } catch (e) {
+    const eb = $("errbar");
+    if (eb) { eb.textContent = "Could not load dashboard state: " + e.message; eb.style.display = "block"; }
+    toast("state: " + e.message);
+  }
 }
 
 async function probeHost(id, btn) {
@@ -1083,11 +1105,34 @@ async function loadAudit() {
       return `<tr><td class="mono dim" style="white-space:nowrap">${esc(t)}</td><td><span class="pill">${esc(e.event)}</span></td><td>${esc(e.detail)}</td></tr>`;
     }).join("");
     $("audit_list").innerHTML = rows
-      ? `<table style="width:100%"><thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table>`
+      ? `<table style="width:100%"><thead><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<div class="dim" style="padding:12px 0">No events recorded yet.</div>`;
   } catch (e) { $("audit_list").textContent = e.message }
 }
 
+const modalOpeners = {};
+const focusablesSel = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+document.querySelectorAll(".modal").forEach(m => {
+  new MutationObserver(() => {
+    const open = m.style.display === "flex";
+    if (open && !(m.id in modalOpeners)) modalOpeners[m.id] = document.activeElement;
+    else if (!open && (m.id in modalOpeners)) {
+      const o = modalOpeners[m.id];
+      delete modalOpeners[m.id];
+      if (o && o.isConnected && o.focus) setTimeout(() => o.focus(), 0);
+    }
+  }).observe(m, { attributes: true, attributeFilter: ["style"] });
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Tab") return;
+  const m = Array.from(document.querySelectorAll(".modal")).find(x => x.style.display === "flex");
+  if (!m) return;
+  const f = Array.from(m.querySelectorAll(focusablesSel)).filter(x => x.offsetParent !== null);
+  if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && (document.activeElement === first || !m.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (document.activeElement === last || !m.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+});
 const MODALS = {wfmodal: () => wfClose(), wizmodal: () => wizClose(), hostmodal: () => closeHost(),
                 appsmodal: () => closeApps(), bootmodal: () => closeBootstrap(), auditmodal: () => auditClose(),
                 logmodal: () => closeLastLog(), settings: () => toggleSettings()};

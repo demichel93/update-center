@@ -1159,7 +1159,7 @@ def do_update(run_id, host, snapshot=True, notify=True):
         for line in proc.stdout:
             got_output = True
             log_append(run_id, line.rstrip())
-            if "reboot required, rebooting" in line:
+            if "reboot required, rebooting" in line or ", rebooting" in line:
                 saw_reboot = True
         proc.wait()
         log_append(run_id, f"script exited rc={proc.returncode}")

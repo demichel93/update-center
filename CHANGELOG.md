@@ -2,6 +2,14 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.26.3] - 2026-12-31
+
+### Fixed
+- **Update step reboot detection regression**: `do_update()` looked for the old script message `"reboot required, rebooting"` to decide whether a reboot happened, so after the always-reboot change it treated reboots as no-op, skipped waiting for the host to go down and come back, and marked the update `ok` while the VM was still going down — causing the following `apt clean + autoremove` step to fail with `ssh: connect ... Connection refused`. Detection now also matches `", rebooting"`, restoring the down/up wait (log: `waiting for host to go down...` → `host rebooted and reachable`).
+
+### Verified
+- Mocked `do_update` with the real script output line `reboot (always after update; detected need=0), rebooting` → `wait_reboot` called (1), `wait_ssh` not called, status `ok`, log shows `waiting for host to go down...` / `host rebooted and reachable`; Python compile.
+
 ## [v0.26.2] - 2026-12-31
 
 ### Changed

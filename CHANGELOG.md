@@ -2,6 +2,24 @@
 
 All notable changes to **update-center** are documented here.
 
+## [v0.28.0] - 2026-12-31
+
+### Changed
+- antislop compliance pass:
+  - Removed every em dash from UI strings, logs, README and CHANGELOG (colon/period wording instead).
+  - Structure and semantics: page heading is `<h1>`, dialog titles are `<h2>`, added a `<footer>` landmark with version + GitHub link, table headers use `scope="col"`.
+  - Login page: visible `Password` label, viewport meta, 16px control font, 44px button, `role="alert"` error.
+  - Keyboard/accessibility: modal focus trap and focus restore to the trigger; toast announced with `role="status" aria-live="polite"`; pointer cursor base layer for selects/labels/checkboxes; `not-allowed` on disabled controls.
+  - Mobile: table keeps all columns inside its scroll container with a visible scroll hint (no hidden columns), 44px touch targets for buttons/inputs/nav, wider gap between row actions.
+  - States: persistent error bar (`#errbar`, role=alert) when `/api/state` fails, hidden again on success.
+  - Motion/decoration: infinite active-row pulse replaced by a static tint; schedule pill uses the word "scheduled" instead of an emoji.
+  - Direction recorded in `DESIGN.md` (vCenter-inspired dark console, dial ENERGY 1 / RHYTHM 1 / MOTION 1, palette, typography, shape, icon and logo-monogram decisions).
+  - Comment cleanup in `update_center.py` (removed decorative separators, trimmed over-long notes, kept functional markers) and in `index.html`.
+
+### Verified
+- Python compile, JS syntax, duplicate-ID and inline-handler checks, `build_script()` injection still works, unslop detector 0, impeccable detect clean.
+- Live browser check: login label, `<h1>Hosts</h1>`, footer version, Settings dialog Escape close, 375px viewport without overflow and with scroll hint visible.
+
 ## [v0.27.2] - 2026-12-31
 
 ### Changed
